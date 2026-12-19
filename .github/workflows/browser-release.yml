@@ -1,0 +1,31 @@
+name: Prepare tested browser release
+on:
+  push:
+    branches: [chrome-extension-beta]
+    paths: ['.github/workflows/browser-release.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test browser source
+        run: node --test chrome-extension/core.test.mjs chrome-extension/page.test.mjs
+      - name: Check exact owner-tested archive
+        run: |
+          cd distributions
+          sha256sum -c SHA256-Chrome.txt
+          unzip -t FlyffBuffManager-Chrome-Beta.zip
+      - name: Prepare draft browser release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view browser-v1.2.0 >/dev/null 2>&1; then
+            echo "Release already exists; not overwriting."
+            exit 0
+          fi
+          gh release create browser-v1.2.0 distributions/FlyffBuffManager-Chrome-Beta.zip distributions/SHA256-Chrome.txt --target "$GITHUB_SHA" --draft --prerelease --title "Flyff Buff Manager — Chrome v1.2.0 (Beta)" --notes "Experimental Chrome extension for Echoes of Madrigal. Owner verified active tab, another application in foreground, and Chrome minimized. 14 automated tests passed. Extract ZIP, load the folder via chrome://extensions (Developer mode / Load unpacked), and refresh the game tab. One selected tab at a time. Timers may be delayed or suspended; only use where permitted. Existing desktop v1.0.0 remains unchanged."
