@@ -1,0 +1,48 @@
+name: Prepare tested v1.0.0 release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-v1.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: '50540936464'
+      TESTED_SHA: '699b323b2082e92bcc1945d2f8a4876983abf152'
+      TAG: v1.0.0
+    steps:
+      - name: Verify the tested build
+        run: |
+          actual="$(gh run view "$RUN_ID" --json conclusion,headSha --jq '.conclusion + ":" + .headSha')"
+          test "$actual" = "success:$TESTED_SHA"
+      - name: Download the exact tested package
+        run: gh run download "$RUN_ID" --name FlyffBuffManager-Windows --dir release
+      - name: Verify the executable checksum
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib, zipfile
+          p = Path("release")
+          expected = (p / "SHA256.txt").read_text().split()[0].lower()
+          with zipfile.ZipFile(p / "FlyffBuffManager-Windows.zip") as z:
+              assert z.testzip() is None
+              digest = hashlib.sha256(z.read("FlyffBuffManager.exe")).hexdigest()
+          assert digest == expected, "Executable checksum mismatch"
+          print("Executable SHA-256 verified:", digest)
+          PY
+      - name: Create draft release for review
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite."
+            exit 0
+          fi
+          gh release create "$TAG" release/FlyffBuffManager-Windows.zip release/SHA256.txt \
+            --target "$TESTED_SHA" --draft --title "Flyff Buff Manager v1.0.0" \
+            --notes "First portable Windows release. Independent buff timers, adjustable delays, focus protection, saved settings and emergency stop (Ctrl+Alt+F10). 14 automated tests passed; owner confirmed in-game operation. Extract the ZIP and run FlyffBuffManager.exe. No Python installation is required. Use only on servers that permit keyboard automation. The executable is unsigned and settings are stored per Windows user."
