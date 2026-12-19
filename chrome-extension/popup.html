@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flyff Buff Manager</title>
+<link rel="stylesheet" href="popup.css"></head><body>
+<header><div><h1>Flyff Buff Manager</h1><p>Browser compatibility beta</p></div><span id="status">Stopped</span></header>
+<p class="notice" id="target">Open the Echoes of Madrigal play page.</p>
+<div class="head"><span>On</span><span>Buff</span><span>Key</span><span>Min</span><span>Sec</span><span>Delay</span></div>
+<div id="rows"></div>
+<div class="options"><label><input id="immediate" type="checkbox" checked> Activate immediately on Start</label><button id="save" class="secondary">Save</button></div>
+<div class="actions"><button id="start">START</button><button id="stop" class="danger">STOP</button></div>
+<p id="message" role="status" aria-live="polite">Select this extension from the game tab to start. Reopen from any tab to stop.</p>
+<h2>Activity</h2><div id="history" role="log"></div>
+<p class="fine">Delivery is not proof of activation. Chrome may delay alarms or suspend minimized tabs. Stop before typing in game chat. Use only where automation is permitted.</p>
+<script type="module" src="popup.js"></script></body></html>
