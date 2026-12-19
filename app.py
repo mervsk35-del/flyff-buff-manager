@@ -23,11 +23,13 @@ class App:
         self.path = config_path()
         buffs, immediate, warning = load_settings(self.path)
         self.immediate = tk.BooleanVar(value=immediate)
+        # Deliberately not saved; background operation must be opted into each launch.
+        self.background_mode = tk.BooleanVar(value=False)
         self.selection = tk.StringVar()
         self.status = tk.StringVar(value="Stopped")
-        root.title("Flyff Buff Manager")
-        root.geometry("850x690")
-        root.minsize(760, 580)
+        root.title("Flyff Buff Manager — v1.1 Background Beta")
+        root.geometry("900x760")
+        root.minsize(800, 680)
         root.configure(bg=BG)
         self.style = ttk.Style(root)
         self.style.theme_use("clam")
@@ -52,7 +54,7 @@ class App:
         header.pack(fill="x")
         ttk.Label(header, text="Flyff Buff Manager", style="Title.TLabel").pack(side="left")
         ttk.Label(header, textvariable=self.status, style="Status.TLabel").pack(side="right")
-        ttk.Label(shell, text="Select your game window. Keypresses are paused whenever it is not in focus.",
+        ttk.Label(shell, text="Select your game window. Foreground mode pauses when the window loses focus.",
                   style="Muted.TLabel", wraplength=780).pack(anchor="w", pady=(6, 15))
         targetrow = ttk.Frame(shell)
         targetrow.pack(fill="x")
@@ -90,6 +92,12 @@ class App:
             ttk.Radiobutton(modes, text="Activate on Start (3s grace)", variable=self.immediate, value=True),
             ttk.Radiobutton(modes, text="Wait full interval", variable=self.immediate, value=False)]
         for w in self.mode_buttons: w.pack(side="left", padx=(0, 18))
+        bgrow = ttk.Frame(shell)
+        bgrow.pack(fill="x", pady=(4, 4))
+        self.background_check = ttk.Checkbutton(bgrow, text="Background mode (experimental — window messages only)", variable=self.background_mode)
+        self.background_check.pack(anchor="w")
+        ttk.Label(bgrow, text="Compatibility is not guaranteed, especially while minimized. No focus switching.",
+                  style="Muted.TLabel", wraplength=800).pack(anchor="w", padx=(20,0))
         actions = ttk.Frame(shell)
         actions.pack(fill="x", pady=8)
         self.start_btn = ttk.Button(actions, text="START", style="Start.TButton", command=self.start)
@@ -174,7 +182,7 @@ class App:
         else: self.selection.set("Choose Flyff window…")
 
     def locked(self, lock):
-        for w in [self.refresh_btn, self.add_btn, self.save_btn, self.start_btn, *self.mode_buttons]:
+        for w in [self.refresh_btn, self.add_btn, self.save_btn, self.start_btn, self.background_check, *self.mode_buttons]:
             w.configure(state="disabled" if lock else "normal")
         self.window_menu.configure(state="disabled" if lock else "readonly")
         self.stop_btn.configure(state="normal" if lock else "disabled")
@@ -191,12 +199,21 @@ class App:
             target = self.candidates[idx]
             if not self.backend.valid(target): raise ValueError("Window closed. Refresh and select again.")
             if not any(b.enabled for b in buffs): raise ValueError("Enable at least one buff.")
+            if self.background_mode.get():
+                if not messagebox.askokcancel("Experimental background mode",
+                    "Try ordinary window messages only, even while another application is active. "
+                    "Flyff may ignore these messages. A posted message is not a confirmed buff. "
+                    "Use only on servers allowing automation. Stop if unsuccessful. Continue?", parent=self.root):
+                    return
             if not self.save(quiet=True): self.log("Warning: settings could not be saved.")
             self.target = target
             self.scheduler.start(buffs, time.monotonic(), self.immediate.get())
             self.locked(True)
             self.status.set("Armed")
-            self.log("Armed. Switch to the selected game window. No keys sent outside it.")
+            if self.background_mode.get():
+                self.log("Armed in experimental background mode. Only target window messages will be posted.")
+            else:
+                self.log("Armed. Switch to the selected game window. No keys sent outside it.")
         except ValueError as exc:
             messagebox.showerror("Cannot start", str(exc), parent=self.root)
 
@@ -219,11 +236,17 @@ class App:
                 else:
                     now = time.monotonic()
                     focused = self.backend.focused(self.target)
-                    self.status.set("Running" if focused else "Paused — focus")
-                    result = self.scheduler.tick(now, focused, lambda key: self.backend.send_key(self.target, key))
+                    background = self.background_mode.get()
+                    if background:
+                        self.status.set("Background (beta)")
+                        result = self.scheduler.tick(now, True, lambda key: self.backend.post_key(self.target, key))
+                    else:
+                        self.status.set("Running" if focused else "Paused — focus")
+                        result = self.scheduler.tick(now, focused, lambda key: self.backend.send_key(self.target, key))
                     if result:
                         _, buff = result
-                        self.log(f"Sent key {buff.key}: {buff.name} (activation not verified)")
+                        action = "Posted key message" if background else "Sent key"
+                        self.log(f"{action} {buff.key}: {buff.name} (activation not verified)")
                     for i,r in enumerate(self.rows):
                         left = self.scheduler.remaining(i, now)
                         if left is None: value = "Off"

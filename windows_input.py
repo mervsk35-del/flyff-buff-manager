@@ -19,6 +19,10 @@ user32.MapVirtualKeyW.argtypes = [W.UINT, W.UINT]
 user32.MapVirtualKeyW.restype = W.UINT
 user32.GetAsyncKeyState.argtypes = [C.c_int]
 user32.GetAsyncKeyState.restype = C.c_short
+user32.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
+user32.PostMessageW.restype = W.BOOL
+user32.IsHungAppWindow.argtypes = [W.HWND]
+user32.IsHungAppWindow.restype = W.BOOL
 ULONG_PTR = W.WPARAM
 
 class KEYBDINPUT(C.Structure):
@@ -91,6 +95,35 @@ def send_key(target, key):
             # Best-effort release to avoid leaving a simulated key held down.
             user32.SendInput(1, C.byref(pair[1]), C.sizeof(INPUT))
             raise RuntimeError("Windows did not confirm key release. Automation stopped.")
+    return True
+
+def post_key(target, key):
+    """Try documented, target-only window messages. Never inject global input."""
+    if not valid(target):
+        return False
+    if len(key) != 1 or key not in "0123456789":
+        raise ValueError("Only top-row number keys are supported.")
+    hwnd = target[0]
+    if user32.IsHungAppWindow(hwnd):
+        raise RuntimeError("Selected window is not responding. Automation stopped.")
+    vk = ord(key)
+    scan = user32.MapVirtualKeyW(vk, 0)
+    if not scan:
+        raise RuntimeError("Could not map the number key.")
+    down = 1 | ((scan & 0xff) << 16)
+    up = down | (1 << 30) | (1 << 31)
+    if not valid(target):
+        return False
+    if not user32.PostMessageW(hwnd, 0x0100, vk, down):
+        raise RuntimeError("Window did not accept the key-down message. Automation stopped.")
+    try:
+        time.sleep(0.06)
+    finally:
+        if valid(target):
+            if not user32.PostMessageW(hwnd, 0x0101, vk, up):
+                raise RuntimeError("Window did not accept the key-up message. Automation stopped.")
+        else:
+            raise RuntimeError("Selected window closed. Automation stopped.")
     return True
 
 def emergency_pressed():
