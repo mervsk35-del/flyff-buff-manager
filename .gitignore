@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Application release outputs
+release/
+*.zip
+SHA256.txt
