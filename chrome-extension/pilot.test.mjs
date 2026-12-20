@@ -36,7 +36,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.3");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.4");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -448,7 +448,7 @@ test("only full inventory may enable live native sale",async()=>{
  }
 });
 
-function workerFixture({occupied=239,active=true,alreadyOpen=false,readError=false,run=null,template=null,driver=null}={}){
+function workerFixture({occupied=239,active=true,alreadyOpen=false,readError=false,run=null,template=null,driver=null,match=()=>({ok:true,x:.5,y:.5})}={}){
  let listener,alarmListener,now=100000,tab={id:1,active:true,url:"https://echoesofmadrigal.com/play/next/",title:"Zephyron - Echoes of Madrigal"};
  const session={...(run?{run}:{})},local={...(template?{bolporTemplate:template}:{})},alarms=new Map(),messages=[];
  const store=obj=>({get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).map(k=>[k,structuredClone(obj[k])])),set:async data=>Object.assign(obj,structuredClone(data)),remove:async k=>delete obj[k],setAccessLevel:async()=>{}});
@@ -460,7 +460,7 @@ function workerFixture({occupied=239,active=true,alreadyOpen=false,readError=fal
     if(m.type==="monitorClose")return {ok:true,slots};if(m.type==="monitorVerifyClosed")return {ok:true};return {ok:false,error:"Unexpected action"};
   },captureVisibleTab:async()=> "data:image/png;base64,AA==",onRemoved:{addListener:()=>{}},onUpdated:{addListener:()=>{}}},
   alarms:{create:async(name,spec)=>alarms.set(name,spec.when),clear:async name=>alarms.delete(name),onAlarm:{addListener:f=>alarmListener=f}}};
- const ctx={chrome,allowed:u=>u===tab.url,validate:rows=>rows,firstDeadlines:()=>[now+300000],dueIndices:()=>[],Date:{now:()=>now},crypto:{randomUUID:()=>"worker-monitor"},decideCycle,phaseLimit,frameSize:()=>({width:100,height:100}),findTemplate:()=>({ok:true,x:.5,y:.5}),fetch:async()=>({blob:async()=>({})}),createImageBitmap:async()=>({width:100,height:100,close:()=>{}}),OffscreenCanvas:class{getContext(){return {drawImage(){},getImageData(){return {};}}}},setTimeout:(f,ms)=>setTimeout(()=>{if(driver&&ms<2000)now+=ms;f();},ms<2000?0:ms),clearTimeout};
+ const ctx={chrome,allowed:u=>u===tab.url,validate:rows=>rows,firstDeadlines:()=>[now+300000],dueIndices:()=>[],Date:{now:()=>now},crypto:{randomUUID:()=>"worker-monitor"},decideCycle,phaseLimit,frameSize:()=>({width:100,height:100}),findTemplate:match,fetch:async()=>({blob:async()=>({})}),createImageBitmap:async()=>({width:100,height:100,close:()=>{}}),OffscreenCanvas:class{getContext(){return {drawImage(){},getImageData(){return {};}}}},setTimeout:(f,ms)=>setTimeout(()=>{if(driver&&ms<2000)now+=ms;f();},ms<2000?0:ms),clearTimeout};
  vm.runInNewContext(source("worker.js").replace(/^import .*?;\n/gm,""),ctx);
  const send=m=>new Promise(resolve=>listener(m,{id:"test",url:"ext:popup.html"},resolve));
  return {send,session,local,alarms,messages,tab,cycleTick:()=>ctx.cycleTick(),setActive:v=>tab.active=v,advance:ms=>{now+=ms}};
@@ -689,5 +689,31 @@ test("after teleport, clear a stale flag once and wait for no flag before search
   assert.ok(decideCycle(waitPhase,{map:true,flag:"other or unreadable flag",canClearStaleRoute:true}).wait);
   assert.equal(decideCycle(waitPhase,{map:true,flag:"no flag"}).next,phase);
   assert.ok(decideCycle(phase,{map:true,flagDistance:17917}).pause);
+ }
+});
+
+test("weak Bolpor recognition preserves checkpoint without dispatch; manual verified dialogue resumes Trade",async()=>{
+ let matchCount=0;const actions=[];
+ const f=workerFixture({occupied:240,template:{saved:true},match:()=>{matchCount++;return {ok:false,reason:"Visual match too weak."}},driver:(m,s)=>{
+  if(m.type==="cycleAction"){actions.push(m.action);return {ok:true};}
+  if(s.cycle.phase==="npc")return {ok:true,probe:{ready:true,viewport:{width:100,height:100}}};
+  if(s.cycle.phase==="npcRecovery")return {ok:true,probe:{canTrade:true,bolporDialog:true,unsafe:false}};
+  if(s.cycle.phase==="trade")return {ok:true,probe:{canTrade:true}};
+  return {ok:true,probe:{}};
+ }});
+ await f.send({...monitorStart,autoCycle:true,cycleConsent:true});await f.send({type:"monitorNow"});
+ f.session.cycle.phase="npc";
+ await f.cycleTick();
+ assert.equal(matchCount,1);assert.deepEqual(actions,[]);assert.equal(f.session.cycle.paused,true);
+ assert.equal(f.session.cycle.phase,"npcRecovery");assert.match(f.session.cycleResult.status,/Visual match too weak/);assert.equal(f.alarms.has("flyff-cycle"),false);
+ await f.cycleTick();assert.equal(matchCount,1);
+ assert.equal((await f.send({type:"cycleResume"})).ok,true);
+ await f.cycleTick();assert.deepEqual(actions,["openTrade"]);assert.equal(f.session.cycle.phase,"sell");
+});
+test("Bolpor recovery requires either safe ready scene or verified dialogue",()=>{
+ assert.equal(decideCycle("npcRecovery",{ready:true}).next,"npc");
+ assert.equal(decideCycle("npcRecovery",{canTrade:true,bolporDialog:true,unsafe:false}).next,"trade");
+ for(const p of [{canTrade:true},{bolporDialog:true},{canTrade:true,bolporDialog:true,unsafe:true},{bolporShop:true},{ready:false}]){
+  assert.ok(decideCycle("npcRecovery",p).wait);
  }
 });
