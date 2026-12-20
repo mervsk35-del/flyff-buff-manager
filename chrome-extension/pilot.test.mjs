@@ -35,7 +35,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.7");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.8");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -248,4 +248,22 @@ test("unlabelled or ambiguous shop wallet fails closed, even when other prices m
 });
 test("mismatched balances show separate readings",async()=>{
  const {send}=saleFixture({shopBalance:"150,000,000 Penya"});const r=await send(inspect);assert.equal(r.probe.canSell,false);assert.match(r.probe.saleReason,/Inventory Penya: 147,509,256; shop Your Penya: 150,000,000/);
+});
+
+const azriaAction={...menu,type:"pilotReturnAzria",azriaConfirmed:true};
+test("Azria shortcut sends digit 5 exactly once per loaded game document",async()=>{
+ const f=fixture();assert.equal((await f.send(inspect)).probe.canReturnAzria,true);
+ const r=await f.send(azriaAction);assert.equal(r.ok,true);assert.equal(r.probe.returnAttempt,true);
+ assert.deepEqual(f.events,[["keydown","5","Digit5"],["keyup","5","Digit5"]]);
+ assert.equal((await f.send(inspect)).probe.canReturnAzria,false);assert.equal((await f.send(azriaAction)).ok,false);assert.equal(f.events.length,2);
+});
+test("Azria shortcut requires explicit hotbar/cost confirmation",async()=>{
+ const f=fixture();await f.send(inspect);assert.equal((await f.send({...azriaAction,azriaConfirmed:false})).ok,false);assert.equal(f.events.length,0);
+});
+for(const opts of [{labels:["Inventory","Sell junk"]},{labels:["Trade","Bolpor"]},{labels:["Teleport","Towns"]},{labels:["World Map"]},{editable:true},{run:{token:"running"}},{title:"Other - Echoes of Madrigal"},{visibility:"hidden"}])test("Azria shortcut rejects unsafe context: "+JSON.stringify(opts),async()=>{
+ const f=fixture(opts);await f.send(inspect);assert.equal((await f.send(azriaAction)).ok,false);assert.equal(f.events.length,0);
+});
+test("Azria shortcut rejects stale authorization and changed character",async()=>{
+ const f=fixture();await f.send(inspect);f.advance(31000);assert.equal((await f.send({...azriaAction,expires:140000})).ok,false);assert.equal(f.events.length,0);
+ const g=fixture();await g.send(inspect);g.document.title="Other - Echoes of Madrigal";assert.equal((await g.send(azriaAction)).ok,false);assert.equal(g.events.length,0);
 });
