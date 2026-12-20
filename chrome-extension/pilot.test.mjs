@@ -35,7 +35,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.6");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.7");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -226,8 +226,16 @@ test("locked items occupy slots, not a reduction in capacity",async()=>{
   const {send}=saleFixture({slotText});const r=await send(inspect);assert.equal(r.probe.canSell,true);assert.equal(r.probe.saleStats.occupied,occupied);assert.equal(r.probe.saleStats.capacity-r.probe.saleStats.occupied,240-occupied);
  }
 });
-test("locked item count cannot exceed occupied slots",async()=>{
- const {send}=saleFixture({slotText:"30 / 240 slots (40 locked)"});assert.equal((await send(inspect)).probe.canSell,false);
+test("game locked indicator can exceed occupied slots; free slots still use total minus occupied",async()=>{
+ const {send}=saleFixture({slotText:"33 / 240 slots (40 locked)"});const r=await send(inspect);assert.equal(r.probe.canSell,true);assert.equal(r.probe.saleStats.capacity-r.probe.saleStats.occupied,207);
+});
+test("live sale screenshot values produce consistent totals even when locked exceeds occupied",async()=>{
+ const {tree,send}=saleFixture();await send(inspect);const click=await send(sellAction);assert.equal(click.probe.saleReport.status,"awaiting inspection");
+ tree.slots.text="33 / 240 slots (40 locked)";tree.shopMoney.text=tree.invMoney.text="259,509,433 Penya";
+ const r=await send(inspect);assert.equal(r.probe.saleReport.status,"consistent");assert.equal(r.probe.saleReport.slotsRemoved,162);assert.equal(r.probe.saleReport.penyaGained,112000177);assert.equal(r.probe.canSell,false);
+});
+test("locked indicator exceeding total capacity remains invalid",async()=>{
+ const {send}=saleFixture({slotText:"33 / 240 slots (241 locked)"});assert.equal((await send(inspect)).probe.canSell,false);
 });
 
 test("shop item prices cannot be mistaken for wallet balance",async()=>{
