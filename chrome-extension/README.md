@@ -15,3 +15,17 @@ The popup reports message dispatch, not successful activation. No global keyboar
 
 ## Cloud tests
 Run `node --test core.test.mjs`. These tests validate configuration and timer math, not actual in-game compatibility.
+
+## Integrated Zephyron pilot v1.3.0
+This branch retains the existing buff manager and adds an Auto Sell section. The user reported administrator approval for supervised Zephyron testing; confirm the scope of permission before running any game automation. The extension's Auto Sell live check is intentionally limited to one user-triggered Teleport-menu key event and a read-only diagnostic; it contains no automatic merchant interaction, teleport travel, selling, movement, or return automation. The simulator is entirely offline.
+
+1. Stop and disable the old beta in Chrome to avoid duplicate input. Do not remove your existing installation or settings.
+2. Download and extract this branch archive, then Load unpacked and select the archive's `chrome-extension` folder (the folder containing manifest.json). Pin the pilot. Refresh Zephyron's game tab after installing.
+3. Open the pilot, choose Open simulator, and test the existing v0.2.0 deterministic timing controls.
+4. For the live check, select Zephyron's visible game tab. Stop the pilot's buff timers and any other automation, confirm key 4 is bound to Teleport only, and close all dialogs and chat. Click Inspect Zephyron. Only the exact Zephyron title on the configured game origin is accepted. The diagnostic reports a canvas flag and a small allowlist of visible labels; it does not read arbitrary page text or private game data.
+5. If ready, click Test key 4 once within 30 seconds. The extension dispatches ordinary keydown/keyup events once to the canvas; if rejected or the wrong interface opens, stop. Check whether the Teleport menu opened. Click Inspect Zephyron again to see whether the visible menu labels are recognized. Do not choose Travel as part of this test. A dispatch is not proof of menu activation. No sale or character movement is automated.
+6. Send the observed menu result and diagnostic labels for the next integration stage. Keep all other Flyff tabs untouched by the Auto Sell pilot.
+
+The title check is an identity safeguard, not server-side identity authentication. Visible DOM labels may be incomplete if drawn in the game canvas. Live checks intentionally reject minimized tabs, editable fields, detected open dialogs, stale probes, and concurrent buff runs. The original buff functionality is unchanged in scope; do not use it without applicable permission. The new controls must be tested in real Chrome before declaring them compatible with the game.
+
+Cloud tests: `node --test chrome-extension/*.test.mjs` and `node --test autosell-pilot/test.cjs` from repository root. These tests cover simulated logic, integration checks and guarded input behavior, not Chrome/game execution.
