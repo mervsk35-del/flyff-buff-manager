@@ -1,15 +1,25 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flyff Buff Manager</title>
 <link rel="stylesheet" href="popup.css"></head><body>
-<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.4.2</p></div><span id="status">Stopped</span></header>
+<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.4.3</p></div><span id="status">Stopped</span></header>
 <p class="notice" id="target">Open the Echoes of Madrigal play page.</p>
 <div class="head"><span>On</span><span>Buff</span><span>Key</span><span>Min</span><span>Sec</span><span>Delay</span></div>
 <div id="rows"></div>
 <div class="options"><label><input id="immediate" type="checkbox" checked> Activate immediately on Start</label><button id="save" class="secondary">Save</button></div>
 <div class="actions"><button id="start">START</button><button id="stop" class="danger">STOP</button></div>
 <p id="message" role="status" aria-live="polite">Select this extension from the game tab to start. Reopen from any tab to stop.</p>
+<h2>Inventory monitor — Zephyron only</h2>
+<div class="notice">
+<p>Check key 7 inventory every selected interval. Only a fully occupied inventory triggers a supervised handoff. Teleporting and selling are not started automatically yet.</p>
+<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="monitorConfirmed"> Key 7 is inventory; the game's Auto Sell junk toggle is OFF.</label>
+<label for="monitorMinutes">Check interval</label>
+<select id="monitorMinutes"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="20" selected>20 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select>
+<div class="actions" style="margin-top:8px"><button id="monitorStart">Start monitor</button><button class="danger" id="monitorStop">Stop monitor</button><button class="secondary" id="monitorNow">Check now</button></div>
+<p id="monitorStatus" role="status" aria-live="polite"></p>
+<p class="fine">Keep Zephyron active and visible during checks. A full inventory stops the monitor and Zephyron's extension buffs; stop Auto Hunt manually before the selling test.</p>
+</div>
 <h2>Auto Sell — Zephyron only</h2>
-<div class="notice"><strong>Offline simulator + supervised teleport, map, Trade and sale checks</strong><p>Use the supervised Bolpor scene-click test or click Bolpor manually. The supervised sale test uses the game's Sell junk button once, only after you review marked items and inspect the balances. Turn off the game's own Auto Sell option before opening a shop. Stop buffs, select Zephyron, and inspect. Open Teleport with key 4, inspect again, select Darkon 2, then inspect again before the separate free Travel check.</p>
+<div class="notice"><strong>Offline simulator + supervised teleport, map, Trade and sale checks</strong><p>Use the supervised Bolpor scene-click test or click Bolpor manually. The supervised sale test uses the game's Sell junk button once, only when inventory is full, after you review marked items and inspect the balances. Turn off the game's own Auto Sell option before opening a shop. Stop buffs, select Zephyron, and inspect. Open Teleport with key 4, inspect again, select Darkon 2, then inspect again before the separate free Travel check.</p>
 <div class="actions"><button class="secondary" id="sim">Open simulator</button><button class="secondary" id="inspect">Inspect Zephyron</button></div>
 <div class="actions" style="margin-top:8px"><button class="secondary" id="menu" disabled>Test key 4 once</button></div>
 <div class="actions" style="margin-top:8px"><button class="secondary" id="selectTown" disabled>Select Darkon 2</button><button class="secondary" id="travelTown" disabled>Travel to Darkon 2</button></div>
