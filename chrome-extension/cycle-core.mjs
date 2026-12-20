@@ -1,0 +1,41 @@
+// One-shot per step. No speculative clicks or retries; wait on observable UI state.
+const action=(action,next,delay=0)=>({action,next,delay});
+const next=next=>({next});
+const wait=()=>({wait:true});
+const halt=reason=>({halt:reason});
+const pause=(reason,next)=>({pause:reason,next});
+export const phaseLimit=phase=>["townArrive","farmArrive"].includes(phase)?10*60000:phase==="verifyHunt"?90000:phase==="verifySale"?30000:60000;
+export function decideCycle(phase,p){
+ switch(phase){
+  case "full":return p.slots&&p.slots.occupied===p.slots.capacity?action("closeFullInventory","huntOpen"):halt("Full inventory no longer verified.");
+  case "huntOpen":return p.ready?action("openHuntBefore","huntStop"):wait();
+  case "huntStop":return p.huntStatus==="stopped"?next("huntClose"):p.canStopHunt?action("stopHunt","huntClose"):wait();
+  case "huntClose":return p.huntStatus!=="stopped"?wait():p.canCloseHunt?action("closeHuntBefore","teleportOpen"):pause("Auto Hunt stopped. Close its panel manually, then Resume.","teleportOpen");
+  case "teleportOpen":return p.ready?action("openTeleport","teleportSelect"):wait();
+  case "teleportSelect":return p.canTravel?next("teleportTravel"):p.canSelect?action("selectDarkon","teleportTravel"):wait();
+  case "teleportTravel":return p.canTravel?action("travelDarkon","townMap",5000):wait();
+  case "townMap":return p.ready?action("openTownMap","townSearch"):wait();
+  case "townSearch":return p.canSearch?action("searchBolpor","townRoute"):p.map&&p.distance!=null?next("townRoute"):wait();
+  case "townRoute":return p.nearby&&p.flag==="no flag"?next("townClose"):p.distance>200?halt("Bolpor is not within the expected Darkon 2 proximity."):p.canRoute?action("routeBolpor","townArrive"):wait();
+  case "townArrive":return p.nearby&&p.flag==="no flag"?next("townClose"):wait();
+  case "townClose":return p.nearby&&p.flag==="no flag"?(p.canCloseMap?action("closeTownMap","npc"):pause("Bolpor nearby. Close World Map manually, then Resume.","npc")):wait();
+  case "npc":return p.ready?action("interactBolpor","trade"):wait();
+  case "trade":return p.canTrade?action("openTrade","sell"):wait();
+  case "sell":return p.bolporShop&&p.inventoryVerified&&p.slots&&p.slots.occupied!==p.slots.capacity?halt("Inventory is not full. Nothing sold."):p.canSell&&p.saleStats&&p.saleStats.occupied===p.saleStats.capacity?action("sellJunk","verifySale"):wait();
+  case "verifySale":return p.saleReport?.status==="consistent"?{next:"shopClose",sale:p.saleReport}:wait();
+  case "shopClose":return p.bolporShop?(p.canCloseShop?action("closeShop","inventoryClose"):pause("Sale verified. Close Bolpor's Shop manually, then Resume.","inventoryClose")):next("inventoryClose");
+  case "inventoryClose":return p.bolporShop?wait():p.slots&&p.slots.occupied<p.slots.capacity?action("closeSoldInventory","azria"):p.ready?next("azria"):wait();
+  case "azria":return p.ready?action("returnAzria","farmMap",5000):wait();
+  case "farmMap":return p.ready?action("openFarmMap","farmSearch"):wait();
+  case "farmSearch":return p.canFarmSearch?action("searchFarm","farmRoute"):p.map&&p.farmDistance!=null?next("farmRoute"):wait();
+  case "farmRoute":return p.farmNearby?next("farmClose"):p.farmDistance>2000?halt("Ghost King is outside expected Azria proximity."):p.canFarmRoute?action("routeFarm","farmArrive"):wait();
+  case "farmArrive":return p.farmNearby?next("farmClose"):wait();
+  case "farmClose":return p.farmNearby?(p.canCloseMap?action("closeFarmMap","resumeOpen"):pause("Farm location nearby. Close World Map manually, then Resume.","resumeOpen")):wait();
+  case "resumeOpen":return p.ready?action("openHuntAfter","resumeStart"):wait();
+  case "resumeStart":return p.huntStatus==="stopped"&&p.canStartHunt?action("startHunt","verifyHunt"):wait();
+  case "verifyHunt":return p.huntStatus==="fighting ghost king"?next("resumeClose"):wait();
+  case "resumeClose":return p.huntStatus==="fighting ghost king"?(p.canCloseHunt?action("closeHuntAfter","complete"):pause("Ghost King Auto Hunt verified. Close the Auto Hunt panel manually, then Resume.","complete")):wait();
+  case "complete":return p.ready?{done:true}:wait();
+  default:return halt("Unknown cycle phase.");
+ }
+}
