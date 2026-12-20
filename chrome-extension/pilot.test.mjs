@@ -35,7 +35,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.2");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.3");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -147,4 +147,49 @@ test("changed shop distance or flag prevents stale route click",async()=>{
 });
 test("map distance within five metres reports nearby, not confirmed arrival",async()=>{
  const {send}=mapFixture({distance:4});const r=await send(inspect);assert.equal(r.probe.nearby,true);assert.equal(r.probe.canRoute,false);
+});
+
+const tradeAction={...menu,type:"pilotTradeBolpor",autoSellOff:true};
+function merchantTree({merchant="Bolpor",duplicate=false,shop=false,inventory=false,occluded=false,missingGoodbye=false,extraTrade=false,otherFocus=false}={}){
+ let counter=0,clicks=[],all=[];
+ function node(tag,text="",children=[]){
+  const x=10+counter++*15;
+  const n={tagName:tag.toUpperCase(),text,children,parentElement:null,disabled:false,
+    get textContent(){return this.children.length?this.children.map(c=>c.textContent).join(" "):this.text;},
+    get childElementCount(){return this.children.length;},
+    getBoundingClientRect:()=>({width:8,height:8,left:x,right:x+8,top:10,bottom:18}),
+    getAttribute:()=>null,matches:q=>q.includes(tag),
+    querySelectorAll(){return this.children.flatMap(c=>[c,...c.querySelectorAll()]);},
+    contains(el){return this===el||this.querySelectorAll().includes(el);},
+    closest(){for(let a=this;a;a=a.parentElement)if(a.tagName==="BUTTON")return a;return null;},
+    click(){clicks.push(this.textContent);}
+  };
+  children.forEach(c=>c.parentElement=n);all.push(n);return n;
+ }
+ const title=node("h2",merchant),name=node("div",merchant),trade=node("button","Trade");
+ const dialog=node("div","",[title,name,node("div","Dialogue"),trade,node("button","Introduction"),...(missingGoodbye?[]:[node("button","Goodbye")]),...(duplicate?[node("button","Trade")]:[])]);
+ const shopPanel=node("div","",[node("h2","Shop"),node("span",merchant),node("button","Buy"),node("button","Buyback"),node("button","Quick sell")]);
+ const inventoryPanel=node("div","",[node("h2","Inventory"),node("button","Sort"),node("button","Lock"),node("button","Junk"),node("button","Sell junk")]);
+ const body=node("body","",[shop?shopPanel:dialog,...(inventory?[inventoryPanel]:[]),...(extraTrade?[node("button","Trade")]:[])]);
+ return {title,name,trade,clicks,document:{body,documentElement:{},activeElement:{matches:()=>otherFocus},querySelectorAll:()=>body.querySelectorAll(),elementFromPoint:(x,y)=>occluded?body:all.find(n=>{const r=n.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})}};
+}
+function tradeFixture(opts={}){const tree=merchantTree(opts);return {tree,...fixture({tree})};}
+test("only verified Bolpor Trade is clicked once after confirmation",async()=>{
+ const {tree,send}=tradeFixture();const r=await send(inspect);assert.equal(r.probe.bolporDialog,true);assert.equal(r.probe.canTrade,true);
+ assert.equal((await send(tradeAction)).ok,true);assert.deepEqual(tree.clicks,["Trade"]);assert.equal((await send(tradeAction)).ok,false);
+});
+test("requires explicit Auto Sell off acknowledgement",async()=>{
+ const {tree,send}=tradeFixture();await send(inspect);assert.equal((await send({...tradeAction,autoSellOff:false})).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+for(const opts of [{merchant:"Other NPC"},{duplicate:true},{occluded:true},{missingGoodbye:true},{extraTrade:true},{otherFocus:true},{shop:true},{inventory:true}])test("unsafe or ambiguous trade blocked: "+JSON.stringify(opts),async()=>{
+ const {tree,send}=tradeFixture(opts);assert.equal((await send(inspect)).probe.canTrade,false);assert.equal((await send(tradeAction)).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+test("fresh verification blocks merchant change after inspect",async()=>{
+ const {tree,send}=tradeFixture();assert.equal((await send(inspect)).probe.canTrade,true);
+ tree.title.text="Other NPC";tree.name.text="Other NPC";assert.equal((await send(tradeAction)).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+test("shop and inventory detection is read-only; no sale is authorized",async()=>{
+ const {tree,send}=tradeFixture({shop:true,inventory:true});const r=await send(inspect);
+ assert.equal(r.probe.bolporShop,true);assert.equal(r.probe.inventoryVerified,true);assert.equal(r.probe.canTrade,false);assert.deepEqual(tree.clicks,[]);
+ assert.equal(await send({type:"pilotSellJunk"}),undefined);
 });
