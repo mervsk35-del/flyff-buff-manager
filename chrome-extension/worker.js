@@ -81,8 +81,14 @@ async function pilotAction(m){
     const tab=await chrome.tabs.get(m.tabId);
     if(!tab.active||!allowed(tab.url)||!/^Zephyron\s*[-–—]\s*Echoes of Madrigal$/i.test((tab.title||"").trim()))throw Error("Select Zephyron's game tab first.");
     await access();
-    const result=await timed(chrome.tabs.sendMessage(tab.id,{type:m.type,nonce:m.nonce,autoSellOff:m.autoSellOff===true,junkReviewed:m.junkReviewed===true,azriaConfirmed:m.azriaConfirmed===true,farmConfirmed:m.farmConfirmed===true,huntConfirmed:m.huntConfirmed===true,expires:Date.now()+2500},{frameId:0}));
+    const result=await timed(chrome.tabs.sendMessage(tab.id,{type:m.type,nonce:m.nonce,autoSellOff:m.autoSellOff===true,junkReviewed:m.junkReviewed===true,azriaConfirmed:m.azriaConfirmed===true,farmConfirmed:m.farmConfirmed===true,huntConfirmed:m.huntConfirmed===true,npcConfirmed:m.npcConfirmed===true,captureToken:m.captureToken,x:m.x,y:m.y,expires:Date.now()+2500},{frameId:0}));
     if(!result?.ok)throw Error(result?.error||"Reload Zephyron after installing the pilot.");
+    if(m.type==="pilotCaptureNpc"){
+      const image=await timed(chrome.tabs.captureVisibleTab(tab.windowId,{format:"png"}),5000);
+      const active=await chrome.tabs.get(tab.id);
+      if(!active.active||active.url!==tab.url||active.title!==tab.title||Date.now()>result.capture?.deadline)throw Error("Tab changed or capture expired. No preview shown.");
+      return {...result,image};
+    }
     return result;
   }finally{pilotBusy=false;}
 }
@@ -90,7 +96,7 @@ chrome.runtime.onMessage.addListener((m,sender,respond)=>{
   if(sender.id!==chrome.runtime.id || sender.url!==chrome.runtime.getURL("popup.html")) return;
   (async()=>{
     if(m.type==="start") return start(m);
-    if(["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk","pilotReturnAzria","pilotSearchFarm","pilotRouteFarm","pilotOpenHunt","pilotStartHunt"].includes(m.type))return pilotAction(m);
+    if(["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk","pilotReturnAzria","pilotSearchFarm","pilotRouteFarm","pilotOpenHunt","pilotStartHunt","pilotCaptureNpc","pilotClickNpc"].includes(m.type))return pilotAction(m);
     if(m.type==="stop"){await stop();return {ok:true};}
     if(m.type==="save"){validate(m.rows);await chrome.storage.local.set({settings:{rows:m.rows,immediate:!!m.immediate}});return {ok:true};}
     return {ok:false,error:"Unknown request"};
