@@ -40,3 +40,15 @@ The user's live v1.3.0 screenshot confirmed the menu key worked and the read-onl
 5. Click **Travel to Darkon 2** once if the details are correct. Check the actual game for the arrival. A dispatched click is not proof of success. Do not retry repeatedly; if a control is disabled or the menu does not respond, report the diagnostic screenshot.
 
 The content script requires a unique visible Travel button, the named destination list, separate verified destination details, a free fee, Zephyron's title and correct site, no enabled buff run or focused editable field, and a fresh one-use inspection authorization. It uses ordinary DOM click only, with no coordinates or fallback. Live game DOM structure may differ from test fixtures, in which case the pilot fails closed. The simulator remains unchanged.
+
+## Supervised World Map navigation v1.3.2
+A live screenshot shows the in-game map's Bolpor search result as **Shop, 70 m**, with flag coordinates **3832, 4357**. The extension now tests native map navigation, not coordinate-based simulated movement or merchant interaction.
+
+1. Stop buffs and the game's Auto Hunt. Keep Zephyron visibly in Darkon 2.
+2. Inspect Zephyron, click **Open World Map**, and inspect again. If the map is already open, skip the M action.
+3. Press **Search Bolpor** if its verified map field is empty or contains another query; inspect again. If needed, type Bolpor manually in that exact field.
+4. Inspect the result. A unique Bolpor shop result within 200 metres and no current flag is required for **Navigate to Bolpor**. Click once and inspect again. Observe whether Zephyron actually walks.
+5. If a flag for Bolpor is already set, the pilot blocks another navigation click. Observe the character or use **Stop map route** (if enabled), verify it stops/clears the flag, and inspect again. An unrelated/unreadable flag requires manual clearing.
+6. Watch the shop distance decrease. Within five metres the diagnostic says nearby, not arrival confirmed; visually verify Zephyron is next to Bolpor. If movement fails or labels are not recognized, stop the test.
+
+The 200 m distance cap and 5 m nearby threshold are conservative pilot defaults, not known game ranges. Flag coordinates are from the user's screenshot, used only to verify a route before allowing Stop; the extension does not click map coordinates or infer arrival. The result click is one ordinary DOM action; the game controls movement. A new inspection is needed between steps. Automatic selling, interaction with NPCs, and return travel are not implemented. No live compatibility is claimed until user testing.
