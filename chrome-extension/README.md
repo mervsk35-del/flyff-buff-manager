@@ -62,3 +62,14 @@ Live screenshots confirm the map reported Bolpor at 3 metres and that the NPC's 
 4. Inspect again to see whether Bolpor's shop and the inventory have been structurally verified. Send a screenshot of the game windows and diagnostic. The pilot makes no Sell junk click, and does not automatically interact with the 3D NPC.
 
 Trade requires a unique visible Trade button inside the verified Bolpor dialogue, no conflicting map/shop/inventory, and a fresh one-use authorization with the Auto Sell acknowledgement. Shop and inventory checks are read-only. A successful DOM click is not proof that the shop opened. If labels or layout differ, the pilot fails closed. No fixed coordinates or game-internal APIs are used.
+
+## Supervised marked-junk sale v1.3.4
+The live v1.3.3 screenshot confirms the shop and inventory are recognized, with 195 / 240 slots (40 locked) and 147,509,256 Penya. These are historical observations only; the sale uses a fresh game UI reading.
+
+1. Stop buff automation and the game's Auto Hunt. Select Zephyron in Darkon 2. Keep the native Auto Sell junk toggle OFF.
+2. Open Bolpor's shop and review **all** junk-marked items, including off-screen inventory rows. Unmark anything valuable, and protect items with the in-game lock controls. The extension does not inspect item identities, undo junk marks, or independently verify which items are marked.
+3. Inspect Zephyron. The pilot requires verified Bolpor shop, Zephyron inventory, a unique visible Sell junk button, readable slot totals and matching shop/inventory Penya balances. If the controls are disabled, do not force the sale.
+4. Tick both acknowledgement boxes (Auto Sell off and all junk marks reviewed), then explicitly click **Sell marked junk once**. The native game command may sell every marked eligible item immediately; there is no undo provided by this extension.
+5. Inspect again after the UI updates. Compare before/after occupied slots and Penya. A decrease in occupied slots, increase in Penya, and unchanged capacity/locked-slot count are consistent with a sale; they are not item-level proof or confirmation of protected-item preservation. If unchanged/unverified, do not retry until checking the game manually.
+
+This is exactly one sale dispatch per loaded game document; no confirmation dialogs are auto-accepted, no individual items are clicked, and no automatic retry, repeated sale, return, or background workflow is implemented. The game itself determines which marked items get sold. Refreshing the game ends the current pilot session and its in-memory before/after record.
