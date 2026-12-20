@@ -1,10 +1,10 @@
-/* Zephyron-only supervised teleport and built-in map navigation. No merchant actions. */
+/* Zephyron-only supervised teleport and built-in map navigation. Supervised Bolpor Trade only; no sale actions. */
 (() => {
   const nonce=crypto.randomUUID();
   let inspectedAt=0,authorized=new Set();
   const permitted=()=>location.origin==="https://echoesofmadrigal.com"&&(location.pathname==="/play/next"||location.pathname.startsWith("/play/next/"));
   const isZephyron=()=>/^Zephyron\s*[-–—]\s*Echoes of Madrigal$/i.test(document.title.trim());
-  const expectedLabels=new Set(["Teleport","Towns","Darkon 2","Travel","Bolpor","Trade","Inventory","Sell junk","Shop","Auto Hunt","Stop","Start","World Map","Find me","Search","Legend","NPCs"]);
+  const expectedLabels=new Set(["Teleport","Towns","Darkon 2","Travel","Bolpor","Trade","Inventory","Sell junk","Shop","Auto Hunt","Stop","Start","World Map","Find me","Search","Legend","NPCs","Introduction","Goodbye","Buy","Buyback","Quick sell","Sort","Loot","Lock","Junk","Auto"]);
   function labels(){
     const found=new Set();
     for(const node of document.querySelectorAll("button,[role=button],h1,h2,h3,[aria-label],label,span,div")){
@@ -98,6 +98,29 @@
     if(!Number.isFinite(distance)||distance>200)return {...result,distance};
     return {...result,distance,nearby:distance<=5,route:distance>5&&flag==="no flag"&&clickable(name)?name:null};
   }
+  function merchantControls(visibleLabels,unsafe){
+    const none={trade:null,dialog:false,shop:false,inventory:false};
+    const has=x=>visibleLabels.includes(x);
+    if(has("World Map")||(has("Teleport")&&has("Travel")))return none;
+    const result={...none};
+    if(has("Shop")&&has("Bolpor")){
+      const panels=unique(exact(document,"Shop").map(n=>ascend(n,p=>["Bolpor","Buy","Buyback","Quick sell"].every(label=>exact(p,label).length===1))).filter(Boolean));
+      result.shop=panels.length===1;
+    }
+    if(has("Inventory")&&has("Sell junk")){
+      const panels=unique(exact(document,"Inventory").map(n=>ascend(n,p=>["Sell junk","Sort","Lock","Junk"].every(label=>exact(p,label).length===1))).filter(Boolean));
+      result.inventory=panels.length===1;
+    }
+    if(!has("Bolpor")||!has("Trade")||has("Shop")||has("Inventory"))return result;
+    const tradeButtons=unique(exact(document,"Trade").map(n=>n.closest("button,[role=button]")).filter(Boolean));
+    if(tradeButtons.length!==1)return result;
+    const trade=tradeButtons[0];
+    const panel=ascend(trade,n=>exact(n,"Bolpor").length===2&&exact(n,"Trade").length===1&&exact(n,"Introduction").length===1&&exact(n,"Goodbye").length===1);
+    if(!panel)return result;
+    result.dialog=true;
+    result.trade=!unsafe&&clickable(trade)?trade:null;
+    return result;
+  }
   function state(){
     if(!permitted()||!isZephyron())throw Error("Only the Zephyron game tab is allowed.");
     if(document.visibilityState!=="visible")throw Error("Keep Zephyron foregrounded for this supervised check.");
@@ -108,11 +131,12 @@
     const dialogOpen=has("World Map")||(has("Teleport")&&(has("Towns")||has("Travel")))||(has("Inventory")&&has("Sell junk"))||has("Shop")||has("Trade");
     const controls=canvas&&!unsafe?teleportControls(visibleLabels):{select:null,travel:null,detailVerified:false};
     const nav=canvas?navigationControls(visibleLabels,active):{search:null,route:null,stop:null,distance:null,flag:"unverified",nearby:false,map:false};
+    const merchant=canvas?merchantControls(visibleLabels,unsafe):{trade:null,dialog:false,shop:false,inventory:false};
     const ready=canvas&&!unsafe&&!dialogOpen;
-    return {nonce,canvas,labels:visibleLabels,ready,canOpenMap:ready,canSelect:!!controls.select,canTravel:!!controls.travel,destinationVerified:controls.detailVerified,canSearch:!!nav.search,canRoute:!!nav.route,canStopRoute:!!nav.stop,map:nav.map,distance:nav.distance,flag:nav.flag,nearby:nav.nearby};
+    return {nonce,canvas,labels:visibleLabels,ready,canOpenMap:ready,canSelect:!!controls.select,canTravel:!!controls.travel,destinationVerified:controls.detailVerified,canSearch:!!nav.search,canRoute:!!nav.route,canStopRoute:!!nav.stop,map:nav.map,distance:nav.distance,flag:nav.flag,nearby:nav.nearby,canTrade:!!merchant.trade,bolporDialog:merchant.dialog,bolporShop:merchant.shop,inventoryVerified:merchant.inventory};
   }
   chrome.runtime.onMessage.addListener((m,sender,respond)=>{
-    if(sender.id!==chrome.runtime.id||!["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute"].includes(m.type))return;
+    if(sender.id!==chrome.runtime.id||!["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor"].includes(m.type))return;
     (async()=>{
       if(m.type==="pilotInspect"){
         const probe=state();authorized=new Set();
@@ -123,6 +147,7 @@
         if(probe.canSearch)authorized.add("pilotSearchBolpor");
         if(probe.canRoute)authorized.add("pilotRouteBolpor");
         if(probe.canStopRoute)authorized.add("pilotStopRoute");
+        if(probe.canTrade)authorized.add("pilotTradeBolpor");
         inspectedAt=authorized.size?Date.now():0;return {ok:true,probe};
       }
       if(m.nonce!==nonce||!authorized.has(m.type)||!inspectedAt||!Number.isFinite(m.expires)||Date.now()-inspectedAt>30000||Date.now()>m.expires)throw Error("Inspect Zephyron again before the 30-second check expires.");
@@ -136,6 +161,11 @@
         const target=document.querySelector("canvas");
         const key=m.type==="pilotMap"?"m":"4",code=m.type==="pilotMap"?"KeyM":"Digit4";
         for(const type of ["keydown","keyup"])target.dispatchEvent(new KeyboardEvent(type,{key,code,bubbles:true,cancelable:true}));
+      }else if(m.type==="pilotTradeBolpor"){
+        if(m.autoSellOff!==true)throw Error("Confirm built-in Auto Sell is off before opening the shop.");
+        const live=merchantControls(probe.labels,!probe.canTrade);
+        if(!probe.canTrade||!live.trade||!clickable(live.trade)||Date.now()>m.expires)throw Error("Bolpor dialogue changed or Trade is not verified. No click sent.");
+        live.trade.click();
       }else if(["pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute"].includes(m.type)){
         const nav=navigationControls(probe.labels,document.activeElement);
         const target=m.type==="pilotSearchBolpor"?nav.search:m.type==="pilotRouteBolpor"?nav.route:nav.stop;
@@ -154,7 +184,7 @@
         if(!target||!clickable(target)||Date.now()>m.expires)throw Error("Control not verified. No click sent.");
         target.click(); // Ordinary DOM activation, exactly once; no coordinate fallback.
       }
-      return {ok:true,probe:{...probe,ready:false,canSelect:false,canTravel:false,canOpenMap:false,canSearch:false,canRoute:false,canStopRoute:false}};
+      return {ok:true,probe:{...probe,ready:false,canSelect:false,canTravel:false,canOpenMap:false,canSearch:false,canRoute:false,canStopRoute:false,canTrade:false}};
     })().then(respond,e=>respond({ok:false,error:e.message}));
     return true;
   });
