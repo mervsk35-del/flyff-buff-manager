@@ -1,10 +1,10 @@
-/* Zephyron-only supervised menu and free Darkon 2 teleport test. No merchant actions. */
+/* Zephyron-only supervised teleport and built-in map navigation. No merchant actions. */
 (() => {
   const nonce=crypto.randomUUID();
   let inspectedAt=0,authorized=new Set();
   const permitted=()=>location.origin==="https://echoesofmadrigal.com"&&(location.pathname==="/play/next"||location.pathname.startsWith("/play/next/"));
   const isZephyron=()=>/^Zephyron\s*[-–—]\s*Echoes of Madrigal$/i.test(document.title.trim());
-  const expectedLabels=new Set(["Teleport","Towns","Darkon 2","Travel","Bolpor","Trade","Inventory","Sell junk","Shop","Auto Hunt","Stop","Start"]);
+  const expectedLabels=new Set(["Teleport","Towns","Darkon 2","Travel","Bolpor","Trade","Inventory","Sell junk","Shop","Auto Hunt","Stop","Start","World Map","Find me","Search","Legend","NPCs"]);
   function labels(){
     const found=new Set();
     for(const node of document.querySelectorAll("button,[role=button],h1,h2,h3,[aria-label],label,span,div")){
@@ -67,6 +67,37 @@
     const verified=!!detail&&rows.length===2;
     return {select:!verified&&clickable(rowLabels[0])?rowLabels[0]:null,travel:verified&&clickable(travel)?travel:null,detailVerified:verified};
   }
+  function navigationControls(visibleLabels,active){
+    const none={search:null,route:null,stop:null,distance:null,flag:"unverified",nearby:false,map:false};
+    if(!visibleLabels.includes("World Map"))return none;
+    const titles=exact(document,"World Map");
+    if(titles.length!==1)return none;
+    const panel=ascend(titles[0],n=>["Search","Legend","Find me"].every(label=>exact(n,label).length===1));
+    if(!panel)return none;
+    const inputs=[...panel.querySelectorAll("input")].filter(n=>["text","search"].includes(n.type)&&visible(n)&&!n.disabled&&!n.readOnly);
+    if(inputs.length!==1)return none;
+    const input=inputs[0];
+    // Allow a focused field only when it is the identified map search field.
+    if(active!==input&&(active?.matches("input,textarea,select,[contenteditable]")||active?.isContentEditable||active?.tagName==="IFRAME"))return none;
+    const flagNodes=[...panel.querySelectorAll("button,[role=button],span,div,p,small,strong,label")].filter(n=>visible(n)&&/\bflag\s*:/.test(norm(n.textContent)));
+    const flagTexts=flagNodes.filter(n=>!flagNodes.some(other=>other!==n&&n.contains(other))).map(n=>norm(n.textContent));
+    const flagMatch=flagTexts.length===1?flagTexts[0].match(/^flag:\s*(\d+)\s*,\s*(\d+)\s+(\d+(?:\.\d+)?)\s*m\s*away$/):null;
+    const targetFlag=!!flagMatch&&Number(flagMatch[1])===3832&&Number(flagMatch[2])===4357;
+    const flag=targetFlag?"Bolpor flag":flagTexts.length?"other or unreadable flag":"no flag";
+    const stops=unique(exact(panel,"Stop").map(n=>n.closest("button,[role=button]")).filter(Boolean));
+    const stop=targetFlag&&stops.length===1&&clickable(stops[0])?stops[0]:null;
+    const result={...none,map:true,flag,stop,search:norm(input.value)!=="bolpor"&&flag==="no flag"&&!input.readOnly?input:null};
+    if(norm(input.value)!=="bolpor")return result;
+    const names=exact(panel,"Bolpor");
+    if(names.length!==1)return result;
+    const name=names[0];
+    const row=ascend(name,n=>panel.contains(n)&&n!==panel&&/^bolpor\s*shop,\s*\d+(?:\.\d+)?\s*m$/.test(norm(n.textContent)));
+    if(!row)return result;
+    const d=norm(row.textContent).match(/shop,\s*(\d+(?:\.\d+)?)\s*m$/);
+    const distance=Number(d[1]);
+    if(!Number.isFinite(distance)||distance>200)return {...result,distance};
+    return {...result,distance,nearby:distance<=5,route:distance>5&&flag==="no flag"&&clickable(name)?name:null};
+  }
   function state(){
     if(!permitted()||!isZephyron())throw Error("Only the Zephyron game tab is allowed.");
     if(document.visibilityState!=="visible")throw Error("Keep Zephyron foregrounded for this supervised check.");
@@ -74,18 +105,24 @@
     const unsafe=active?.matches("input,textarea,select,[contenteditable]")||active?.isContentEditable||active?.tagName==="IFRAME";
     const canvas=!!document.querySelector("canvas"),visibleLabels=labels();
     const has=x=>visibleLabels.includes(x);
-    const dialogOpen=(has("Teleport")&&(has("Towns")||has("Travel")))||(has("Inventory")&&has("Sell junk"))||has("Shop")||has("Trade");
+    const dialogOpen=has("World Map")||(has("Teleport")&&(has("Towns")||has("Travel")))||(has("Inventory")&&has("Sell junk"))||has("Shop")||has("Trade");
     const controls=canvas&&!unsafe?teleportControls(visibleLabels):{select:null,travel:null,detailVerified:false};
-    return {nonce,canvas,labels:visibleLabels,ready:canvas&&!unsafe&&!dialogOpen,canSelect:!!controls.select,canTravel:!!controls.travel,destinationVerified:controls.detailVerified};
+    const nav=canvas?navigationControls(visibleLabels,active):{search:null,route:null,stop:null,distance:null,flag:"unverified",nearby:false,map:false};
+    const ready=canvas&&!unsafe&&!dialogOpen;
+    return {nonce,canvas,labels:visibleLabels,ready,canOpenMap:ready,canSelect:!!controls.select,canTravel:!!controls.travel,destinationVerified:controls.detailVerified,canSearch:!!nav.search,canRoute:!!nav.route,canStopRoute:!!nav.stop,map:nav.map,distance:nav.distance,flag:nav.flag,nearby:nav.nearby};
   }
   chrome.runtime.onMessage.addListener((m,sender,respond)=>{
-    if(sender.id!==chrome.runtime.id||!["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel"].includes(m.type))return;
+    if(sender.id!==chrome.runtime.id||!["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute"].includes(m.type))return;
     (async()=>{
       if(m.type==="pilotInspect"){
         const probe=state();authorized=new Set();
         if(probe.ready)authorized.add("pilotMenu");
         if(probe.canSelect)authorized.add("pilotSelectTown");
         if(probe.canTravel)authorized.add("pilotTravel");
+        if(probe.canOpenMap)authorized.add("pilotMap");
+        if(probe.canSearch)authorized.add("pilotSearchBolpor");
+        if(probe.canRoute)authorized.add("pilotRouteBolpor");
+        if(probe.canStopRoute)authorized.add("pilotStopRoute");
         inspectedAt=authorized.size?Date.now():0;return {ok:true,probe};
       }
       if(m.nonce!==nonce||!authorized.has(m.type)||!inspectedAt||!Number.isFinite(m.expires)||Date.now()-inspectedAt>30000||Date.now()>m.expires)throw Error("Inspect Zephyron again before the 30-second check expires.");
@@ -94,10 +131,22 @@
       if(run)throw Error("Stop buffs before testing.");
       const probe=state();
       if(Date.now()>m.expires)throw Error("Check expired.");
-      if(m.type==="pilotMenu"){
+      if(m.type==="pilotMenu"||m.type==="pilotMap"){
         if(!probe.ready)throw Error("Close game dialogs and text fields before testing.");
         const target=document.querySelector("canvas");
-        for(const type of ["keydown","keyup"])target.dispatchEvent(new KeyboardEvent(type,{key:"4",code:"Digit4",bubbles:true,cancelable:true}));
+        const key=m.type==="pilotMap"?"m":"4",code=m.type==="pilotMap"?"KeyM":"Digit4";
+        for(const type of ["keydown","keyup"])target.dispatchEvent(new KeyboardEvent(type,{key,code,bubbles:true,cancelable:true}));
+      }else if(["pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute"].includes(m.type)){
+        const nav=navigationControls(probe.labels,document.activeElement);
+        const target=m.type==="pilotSearchBolpor"?nav.search:m.type==="pilotRouteBolpor"?nav.route:nav.stop;
+        if(!target||!clickable(target)||Date.now()>m.expires)throw Error("Map control or destination changed. Inspect again; no action sent.");
+        if(m.type==="pilotSearchBolpor"){
+          // Normal DOM input update; no access to game state or internal handlers.
+          const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")?.set;
+          if(!setter)throw Error("Search input unavailable.");
+          setter.call(target,"Bolpor");
+          target.dispatchEvent(new Event("input",{bubbles:true}));
+        }else target.click();
       }else{
         if(m.type==="pilotSelectTown"&&!probe.canSelect||m.type==="pilotTravel"&&!probe.canTravel)throw Error("Destination or control changed. Inspect again; no click sent.");
         const controls=teleportControls(probe.labels);
@@ -105,7 +154,7 @@
         if(!target||!clickable(target)||Date.now()>m.expires)throw Error("Control not verified. No click sent.");
         target.click(); // Ordinary DOM activation, exactly once; no coordinate fallback.
       }
-      return {ok:true,probe:{...probe,ready:false,canSelect:false,canTravel:false}};
+      return {ok:true,probe:{...probe,ready:false,canSelect:false,canTravel:false,canOpenMap:false,canSearch:false,canRoute:false,canStopRoute:false}};
     })().then(respond,e=>respond({ok:false,error:e.message}));
     return true;
   });
