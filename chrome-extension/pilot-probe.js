@@ -1,7 +1,7 @@
 /* Zephyron-only supervised teleport and built-in map navigation. Supervised Bolpor Trade and one marked-junk sale per page. */
 (() => {
   const nonce=crypto.randomUUID();
-  let inspectedAt=0,authorized=new Set(),inspectedSale=null,saleAttempt=null,returnAttempt=false;
+  let inspectedAt=0,authorized=new Set(),inspectedSale=null,saleAttempt=null,returnAttempt=false,farmRouteAttempt=false;
   const permitted=()=>location.origin==="https://echoesofmadrigal.com"&&(location.pathname==="/play/next"||location.pathname.startsWith("/play/next/"));
   const isZephyron=()=>/^Zephyron\s*[-–—]\s*Echoes of Madrigal$/i.test(document.title.trim());
   const expectedLabels=new Set(["Teleport","Towns","Darkon 2","Travel","Bolpor","Trade","Inventory","Sell junk","Shop","Auto Hunt","Stop","Start","World Map","Find me","Search","Legend","NPCs","Introduction","Goodbye","Buy","Buyback","Quick sell","Sort","Loot","Lock","Junk","Auto"]);
@@ -68,7 +68,7 @@
     return {select:!verified&&clickable(rowLabels[0])?rowLabels[0]:null,travel:verified&&clickable(travel)?travel:null,detailVerified:verified};
   }
   function navigationControls(visibleLabels,active){
-    const none={search:null,route:null,stop:null,distance:null,flag:"unverified",nearby:false,map:false};
+    const none={search:null,route:null,stop:null,distance:null,flag:"unverified",nearby:false,map:false,farmSearch:null,farmRoute:null,farmDistance:null,farmNearby:false};
     if(!visibleLabels.includes("World Map"))return none;
     const titles=exact(document,"World Map");
     if(titles.length!==1)return none;
@@ -86,7 +86,24 @@
     const flag=targetFlag?"Bolpor flag":flagTexts.length?"other or unreadable flag":"no flag";
     const stops=unique(exact(panel,"Stop").map(n=>n.closest("button,[role=button]")).filter(Boolean));
     const stop=targetFlag&&stops.length===1&&clickable(stops[0])?stops[0]:null;
-    const result={...none,map:true,flag,stop,search:norm(input.value)!=="bolpor"&&flag==="no flag"&&!input.readOnly?input:null};
+    const farmName="Ghost of the Forgotten King";
+    const farmQuery=norm(farmName);
+    const result={...none,map:true,flag,stop,search:norm(input.value)!=="bolpor"&&flag==="no flag"&&!input.readOnly?input:null,
+      farmSearch:norm(input.value)!==farmQuery&&flag==="no flag"&&!input.readOnly?input:null};
+    // Use the exact ordinary level-113 monster search result, never a giant, prince,
+    // map pixel, or cursor coordinate. A distance is evidence of proximity only.
+    const farmNames=exact(panel,farmName);
+    if(norm(input.value)===farmQuery&&farmNames.length===1){
+      const row=ascend(farmNames[0],n=>panel.contains(n)&&n!==panel&&/^ghost of the forgotten king\s*lv\.\s*113\s+monster,\s*\d+(?:\.\d+)?\s*m$/.test(norm(n.textContent)));
+      if(row){
+        const distance=Number(norm(row.textContent).match(/monster,\s*(\d+(?:\.\d+)?)\s*m$/)[1]);
+        if(Number.isFinite(distance)&&distance>=0){
+          result.farmDistance=distance;
+          result.farmNearby=distance<=5&&flag==="no flag";
+          result.farmRoute=distance>5&&flag==="no flag"&&!farmRouteAttempt&&clickable(farmNames[0])?farmNames[0]:null;
+        }
+      }
+    }
     if(norm(input.value)!=="bolpor")return result;
     const names=exact(panel,"Bolpor");
     if(names.length!==1)return result;
@@ -177,10 +194,10 @@
     const merchant=canvas?merchantControls(visibleLabels,unsafe):{trade:null,dialog:false,shop:false,inventory:false};
     const sale=canvas?saleControls(merchant,unsafe,visibleLabels):{button:null,stats:null,reason:"No game canvas"};
     const ready=canvas&&!unsafe&&!dialogOpen;
-    return {nonce,canvas,labels:visibleLabels,ready,canReturnAzria:ready&&!returnAttempt,returnAttempt,canOpenMap:ready,canSelect:!!controls.select,canTravel:!!controls.travel,destinationVerified:controls.detailVerified,canSearch:!!nav.search,canRoute:!!nav.route,canStopRoute:!!nav.stop,map:nav.map,distance:nav.distance,flag:nav.flag,nearby:nav.nearby,canTrade:!!merchant.trade,bolporDialog:merchant.dialog,bolporShop:merchant.shop,inventoryVerified:merchant.inventory,canSell:!!sale.button,saleStats:sale.stats,saleReason:sale.reason,saleReport:saleReport(sale.stats)};
+    return {nonce,canvas,labels:visibleLabels,ready,canReturnAzria:ready&&!returnAttempt,returnAttempt,canOpenMap:ready,canSelect:!!controls.select,canTravel:!!controls.travel,destinationVerified:controls.detailVerified,canSearch:!!nav.search,canRoute:!!nav.route,canStopRoute:!!nav.stop,map:nav.map,canFarmSearch:!!nav.farmSearch,canFarmRoute:!!nav.farmRoute,farmDistance:nav.farmDistance??null,farmNearby:!!nav.farmNearby,farmRouteAttempt,distance:nav.distance,flag:nav.flag,nearby:nav.nearby,canTrade:!!merchant.trade,bolporDialog:merchant.dialog,bolporShop:merchant.shop,inventoryVerified:merchant.inventory,canSell:!!sale.button,saleStats:sale.stats,saleReason:sale.reason,saleReport:saleReport(sale.stats)};
   }
   chrome.runtime.onMessage.addListener((m,sender,respond)=>{
-    if(sender.id!==chrome.runtime.id||!["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk","pilotReturnAzria"].includes(m.type))return;
+    if(sender.id!==chrome.runtime.id||!["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk","pilotReturnAzria","pilotSearchFarm","pilotRouteFarm"].includes(m.type))return;
     (async()=>{
       if(m.type==="pilotInspect"){
         const probe=state();authorized=new Set();
@@ -195,6 +212,8 @@
         inspectedSale=probe.canSell?probe.saleStats:null;
         if(probe.canSell)authorized.add("pilotSellJunk");
         if(probe.canReturnAzria)authorized.add("pilotReturnAzria");
+        if(probe.canFarmSearch)authorized.add("pilotSearchFarm");
+        if(probe.canFarmRoute)authorized.add("pilotRouteFarm");
         inspectedAt=authorized.size?Date.now():0;return {ok:true,probe};
       }
       if(m.nonce!==nonce||!authorized.has(m.type)||!inspectedAt||!Number.isFinite(m.expires)||Date.now()-inspectedAt>30000||Date.now()>m.expires)throw Error("Inspect Zephyron again before the 30-second check expires.");
@@ -226,6 +245,21 @@
         const live=merchantControls(probe.labels,!probe.canTrade);
         if(!probe.canTrade||!live.trade||!clickable(live.trade)||Date.now()>m.expires)throw Error("Bolpor dialogue changed or Trade is not verified. No click sent.");
         live.trade.click();
+      }else if(["pilotSearchFarm","pilotRouteFarm"].includes(m.type)){
+        if(m.farmConfirmed!==true)throw Error("Confirm Azria arrival, on foot, and Auto Hunt stopped.");
+        const nav=navigationControls(probe.labels,document.activeElement);
+        const target=m.type==="pilotSearchFarm"?nav.farmSearch:nav.farmRoute;
+        if(!target||!clickable(target)||Date.now()>m.expires)throw Error("Farm map control or exact level-113 result changed. No action sent.");
+        if(m.type==="pilotSearchFarm"){
+          const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")?.set;
+          if(!setter)throw Error("Search input unavailable.");
+          setter.call(target,"Ghost of the Forgotten King");
+          target.dispatchEvent(new Event("input",{bubbles:true}));
+        }else{
+          if(farmRouteAttempt)throw Error("Farm route already attempted; no retry.");
+          farmRouteAttempt=true;
+          target.click();
+        }
       }else if(["pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute"].includes(m.type)){
         const nav=navigationControls(probe.labels,document.activeElement);
         const target=m.type==="pilotSearchBolpor"?nav.search:m.type==="pilotRouteBolpor"?nav.route:nav.stop;
@@ -244,7 +278,7 @@
         if(!target||!clickable(target)||Date.now()>m.expires)throw Error("Control not verified. No click sent.");
         target.click(); // Ordinary DOM activation, exactly once; no coordinate fallback.
       }
-      return {ok:true,probe:{...probe,ready:false,canReturnAzria:false,returnAttempt,canSelect:false,canTravel:false,canOpenMap:false,canSearch:false,canRoute:false,canStopRoute:false,canTrade:false,canSell:false,saleReport:saleAttempt?{before:saleAttempt.before,status:m.type==="pilotSellJunk"?"awaiting inspection":"unverified"}:null}};
+      return {ok:true,probe:{...probe,ready:false,canReturnAzria:false,returnAttempt,canFarmSearch:false,canFarmRoute:false,farmRouteAttempt,canSelect:false,canTravel:false,canOpenMap:false,canSearch:false,canRoute:false,canStopRoute:false,canTrade:false,canSell:false,saleReport:saleAttempt?{before:saleAttempt.before,status:m.type==="pilotSellJunk"?"awaiting inspection":"unverified"}:null}};
     })().then(respond,e=>respond({ok:false,error:e.message}));
     return true;
   });
