@@ -7,7 +7,7 @@ const pause=(reason,next)=>({pause:reason,next});
 export const phaseLimit=phase=>["townArrive","farmArrive"].includes(phase)?10*60000:phase==="verifyHunt"?90000:phase==="verifySale"?30000:60000;
 export function decideCycle(phase,p){
  switch(phase){
-  case "full":return p.slots&&p.slots.occupied===p.slots.capacity?action("closeFullInventory","huntOpen"):halt("Full inventory no longer verified.");
+  case "full":return p.slots&&p.slots.occupied===p.slots.capacity?(p.canCloseInventory?action("closeFullInventory","huntOpen"):pause("Full inventory verified. Close Inventory manually, then Resume.","huntOpen")):halt("Full inventory no longer verified.");
   case "huntOpen":return p.ready?action("openHuntBefore","huntStop"):wait();
   case "huntStop":return p.huntStatus==="stopped"?next("huntClose"):p.canStopHunt?action("stopHunt","huntClose"):wait();
   case "huntClose":return p.huntStatus!=="stopped"?wait():p.canCloseHunt?action("closeHuntBefore","teleportOpen"):pause("Auto Hunt stopped. Close its panel manually, then Resume.","teleportOpen");
@@ -24,7 +24,7 @@ export function decideCycle(phase,p){
   case "sell":return p.bolporShop&&p.inventoryVerified&&p.slots&&p.slots.occupied!==p.slots.capacity?halt("Inventory is not full. Nothing sold."):p.canSell&&p.saleStats&&p.saleStats.occupied===p.saleStats.capacity?action("sellJunk","verifySale"):wait();
   case "verifySale":return p.saleReport?.status==="consistent"?{next:"shopClose",sale:p.saleReport}:wait();
   case "shopClose":return p.bolporShop?(p.canCloseShop?action("closeShop","inventoryClose"):pause("Sale verified. Close Bolpor's Shop manually, then Resume.","inventoryClose")):next("inventoryClose");
-  case "inventoryClose":return p.bolporShop?wait():p.slots&&p.slots.occupied<p.slots.capacity?action("closeSoldInventory","azria"):p.ready?next("azria"):wait();
+  case "inventoryClose":return p.bolporShop?wait():p.slots&&p.slots.occupied<p.slots.capacity?(p.canCloseInventory?action("closeSoldInventory","azria"):pause("Sale inventory verified. Close Inventory manually, then Resume.","azria")):p.ready?next("azria"):wait();
   case "azria":return p.ready?action("returnAzria","farmMap",5000):wait();
   case "farmMap":return p.ready?action("openFarmMap","farmSearch"):wait();
   case "farmSearch":return p.canFarmSearch?action("searchFarm","farmRoute"):p.map&&p.farmDistance!=null?next("farmRoute"):wait();
