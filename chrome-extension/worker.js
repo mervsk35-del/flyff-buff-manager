@@ -1,6 +1,6 @@
 import {allowed, validate, firstDeadlines, dueIndices} from "./core.mjs";
 const ALARM="flyff-due";
-let busy=false;
+let busy=false,pilotBusy=false,startBusy=false;
 const access = () => chrome.storage.session.setAccessLevel({accessLevel:"TRUSTED_AND_UNTRUSTED_CONTEXTS"});
 const getRun = async () => (await chrome.storage.session.get("run")).run;
 const sleep = ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -54,7 +54,12 @@ async function tick() {
   } finally {busy=false;}
 }
 async function start(m) {
-  if (busy || await getRun()) throw Error("Stop current automation first.");
+  if(startBusy||pilotBusy||busy)throw Error("Another operation is in progress.");
+  startBusy=true;
+  try{return await startInner(m);}finally{startBusy=false;}
+}
+async function startInner(m) {
+  if (await getRun()) throw Error("Stop current automation first.");
   const rows=validate(m.rows);
   const tab=await chrome.tabs.get(m.tabId);
   if(!allowed(tab.url)) throw Error("Open the Echoes of Madrigal play page first.");
@@ -68,10 +73,24 @@ async function start(m) {
   if(m.immediate) await tick(); else await schedule(run);
   return {ok:true};
 }
+async function pilotAction(m){
+  if(pilotBusy||busy||startBusy)throw Error("Another operation is in progress.");
+  pilotBusy=true;
+  try{
+    if(await getRun())throw Error("Stop buffs before testing.");
+    const tab=await chrome.tabs.get(m.tabId);
+    if(!tab.active||!allowed(tab.url)||!/^Zephyron\s*[-–—]\s*Echoes of Madrigal$/i.test((tab.title||"").trim()))throw Error("Select Zephyron's game tab first.");
+    await access();
+    const result=await timed(chrome.tabs.sendMessage(tab.id,{type:m.type,nonce:m.nonce,expires:Date.now()+2500},{frameId:0}));
+    if(!result?.ok)throw Error(result?.error||"Reload Zephyron after installing the pilot.");
+    return result;
+  }finally{pilotBusy=false;}
+}
 chrome.runtime.onMessage.addListener((m,sender,respond)=>{
   if(sender.id!==chrome.runtime.id || sender.url!==chrome.runtime.getURL("popup.html")) return;
   (async()=>{
     if(m.type==="start") return start(m);
+    if(m.type==="pilotInspect"||m.type==="pilotMenu")return pilotAction(m);
     if(m.type==="stop"){await stop();return {ok:true};}
     if(m.type==="save"){validate(m.rows);await chrome.storage.local.set({settings:{rows:m.rows,immediate:!!m.immediate}});return {ok:true};}
     return {ok:false,error:"Unknown request"};
