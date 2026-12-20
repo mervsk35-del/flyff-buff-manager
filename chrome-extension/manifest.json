@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Flyff Buff Manager \u2014 Zephyron Pilot",
-  "version": "1.3.2",
-  "description": "Buff manager with an offline Auto Sell simulator and supervised Zephyron-only teleport and map navigation check.",
+  "version": "1.3.3",
+  "description": "Buff manager with an offline Auto Sell simulator and supervised Zephyron-only teleport, map navigation and Trade check.",
   "permissions": [
     "storage",
     "alarms",
