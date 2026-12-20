@@ -2,10 +2,10 @@
 "use strict";
 const steps = ["Check character and inventory", "Stop Auto Hunt", "Teleport to Darkon 2", "Locate Bolpor", "Verify Bolpor shop", "Sell eligible marked junk", "Verify sale totals", "Return to Azria and farming spot", "Resume Auto Hunt"];
 const pilot = "Zephyron";
-function makeState({usage=170, threshold=80, scenario="normal"}={}) {
-  if (!Number.isInteger(usage)||usage<0||usage>200||!Number.isInteger(threshold)||threshold<1||threshold>100) throw Error("Enter whole numbers within the displayed limits.");
-  const items=Array.from({length:usage},(_,i)=>({id:i,junk:scenario!=="noJunk"&&i%5!==0,locked:i%11===0,price:10000+(i%7)*2000}));
-  return {character:scenario==="wrongCharacter"?"Other character":pilot,scenario,threshold,items,capacity:200,penya:11000000,location:"Azria farming spot",hunt:true,shop:null,stage:0,status:"ready",sold:0,earned:0,receipt:null,logs:[]};
+function makeState({usage=195, threshold=80, scenario="normal"}={}) {
+  if (!Number.isInteger(usage)||usage<0||usage>240||!Number.isInteger(threshold)||threshold<1||threshold>100) throw Error("Enter whole numbers within the displayed limits.");
+  const items=Array.from({length:usage},(_,i)=>({id:i,junk:scenario!=="noJunk"&&i%5!==0,locked:i<40,price:10000+(i%7)*2000}));
+  return {character:scenario==="wrongCharacter"?"Other character":pilot,scenario,threshold,items,capacity:240,penya:11000000,location:"Azria farming spot",hunt:true,shop:null,stage:0,status:"ready",sold:0,earned:0,receipt:null,logs:[]};
 }
 const say=(s,msg)=>{s.logs.push(msg);if(s.logs.length>200)s.logs.shift();};
 function fail(s,msg){s.status="error";say(s,"STOP — "+msg);return s;}
@@ -133,7 +133,7 @@ function newState(){return makeState({usage:$("usage").valueAsNumber,threshold:$
 function tick(){timer=null;if(state.status!=="running")return;const pending=state.pending,status=state.status;timedAdvance(state,performance.now());if(pending!==state.pending||status!==state.status)render();else renderCountdown();if(state.status==="running")timer=setTimeout(tick,100);}
 $("start").onclick=()=>{cancel();try{const candidate=newState(),timing=Object.fromEntries(Object.keys(timingDefaults).map(id=>[id,$(id).valueAsNumber]));beginTimed(candidate,timing,performance.now());state=candidate;render();timer=setTimeout(tick,100);}catch(e){$("status").textContent=e.message;}};
 $("stop").onclick=()=>{cancel();stop(state);render();};
-$("reset").onclick=()=>{cancel();$("threshold").value=80;$("usage").value=170;$("scenario").value="normal";for(const [id,v] of Object.entries(timingDefaults))$(id).value=v;state=makeState();render();};
+$("reset").onclick=()=>{cancel();$("threshold").value=80;$("usage").value=195;$("scenario").value="normal";for(const [id,v] of Object.entries(timingDefaults))$(id).value=v;state=makeState();render();};
 $("loot").onclick=()=>{addMockLoot(state);render();};
 render();
 
