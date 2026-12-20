@@ -1,6 +1,8 @@
 import {allowed, validate, firstDeadlines, dueIndices} from "./core.mjs";
-const ALARM="flyff-due",MONITOR_ALARM="flyff-inventory";
-let busy=false,pilotBusy=false,startBusy=false,monitorBusy=false;
+import {frameSize,findTemplate} from "./recognition.mjs";
+import {decideCycle,phaseLimit} from "./cycle-core.mjs";
+const ALARM="flyff-due",MONITOR_ALARM="flyff-inventory",CYCLE_ALARM="flyff-cycle";
+let busy=false,pilotBusy=false,startBusy=false,monitorBusy=false,cycleBusy=false;
 const access = () => chrome.storage.session.setAccessLevel({accessLevel:"TRUSTED_AND_UNTRUSTED_CONTEXTS"});
 const getRun = async () => (await chrome.storage.session.get("run")).run;
 const sleep = ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -55,14 +57,15 @@ async function tick() {
   } finally {busy=false;}
 }
 async function start(m) {
-  if(startBusy||pilotBusy||busy||monitorBusy)throw Error("Another operation is in progress.");
+  if(startBusy||pilotBusy||busy||monitorBusy||cycleBusy)throw Error("Another operation is in progress.");
   startBusy=true;
   try{return await startInner(m);}finally{startBusy=false;}
 }
 async function startInner(m) {
-  if (await getRun()) throw Error("Stop current automation first.");
+  if (await getRun()||await getCycle()) throw Error("Stop current automation first.");
   const rows=validate(m.rows);
   const {monitor}=await chrome.storage.session.get("monitor");
+  if(monitor?.autoCycle&&(monitor.tabId!==m.tabId||rows.some(r=>r.enabled&&Number(r.key)>=4)))throw Error("Integrated cycle reserves keys 4–9 and requires Zephyron buffs only.");
   if(monitor?.tabId===m.tabId&&rows.some(r=>r.enabled&&r.key==="7"))throw Error("Key 7 is reserved for Zephyron inventory monitoring.");
   const tab=await chrome.tabs.get(m.tabId);
   if(!allowed(tab.url)) throw Error("Open the Echoes of Madrigal play page first.");
@@ -77,10 +80,10 @@ async function startInner(m) {
   return {ok:true};
 }
 async function pilotAction(m){
-  if(pilotBusy||busy||startBusy||monitorBusy)throw Error("Another operation is in progress.");
+  if(pilotBusy||busy||startBusy||monitorBusy||cycleBusy)throw Error("Another operation is in progress.");
   pilotBusy=true;
   try{
-    if(await getRun())throw Error("Stop buffs before testing.");
+    if(await getRun()||await getCycle())throw Error("Stop buffs and the Auto Sell cycle before testing.");
     if((await chrome.storage.session.get("monitor")).monitor)throw Error("Stop inventory monitoring before supervised travel or sale tests.");
     const tab=await chrome.tabs.get(m.tabId);
     if(!tab.active||!allowed(tab.url)||!/^Zephyron\s*[-–—]\s*Echoes of Madrigal$/i.test((tab.title||"").trim()))throw Error("Select Zephyron's game tab first.");
@@ -107,20 +110,27 @@ async function stopMonitor(status="Stopped by user",slots=null,token=null){
   return true;
 }
 async function startMonitor(m){
-  if(monitorBusy||pilotBusy||busy||startBusy)throw Error("Another operation is in progress.");
+  if(monitorBusy||pilotBusy||busy||startBusy||cycleBusy)throw Error("Another operation is in progress.");
   monitorBusy=true;
   try{
-    if(await getMonitor())throw Error("Inventory monitor is already running.");
+    if(await getMonitor()||await getCycle())throw Error("Inventory monitor or Auto Sell cycle is already running.");
     if(m.confirmed!==true)throw Error("Confirm key 7 opens inventory and Auto Sell is off.");
     if(![5,10,20,30,60].includes(m.minutes))throw Error("Choose a valid check interval.");
     const tab=await chrome.tabs.get(m.tabId);
     if(!isTarget(tab))throw Error("Select Zephyron's visible game tab.");
     const run=await getRun();
+    if(m.autoCycle===true){
+      if(m.cycleConsent!==true)throw Error("Confirm the full Auto Sell cycle, junk marks and teleport cost.");
+      const {bolporTemplate}=await chrome.storage.local.get("bolporTemplate");
+      if(!bolporTemplate)throw Error("Calibrate Bolpor before enabling the integrated cycle.");
+      if(run&&run.tabId!==tab.id)throw Error("Stop the other character's buff scheduler first.");
+      if(run?.rows.some(r=>r.enabled&&Number(r.key)>=4))throw Error("Use only keys 1–3 for buffs during the integrated cycle.");
+    }
     if(run?.tabId===tab.id&&run.rows.some(r=>r.enabled&&r.key==="7"))throw Error("Key 7 is already assigned to a buff.");
     await access();
     const probe=await timed(chrome.tabs.sendMessage(tab.id,{type:"monitorProbe"},{frameId:0}));
     if(!probe?.ok||!probe.canvas||!probe.nonce)throw Error(probe?.error||"Reload Zephyron after installing the monitor.");
-    const monitor={tabId:tab.id,nonce:probe.nonce,token:crypto.randomUUID(),minutes:m.minutes,nextAt:Date.now()+m.minutes*60000};
+    const monitor={tabId:tab.id,nonce:probe.nonce,token:crypto.randomUUID(),minutes:m.minutes,autoCycle:m.autoCycle===true,nextAt:Date.now()+m.minutes*60000};
     await chrome.storage.local.set({monitorMinutes:m.minutes});
     await chrome.storage.session.set({monitor,monitorResult:{status:"Waiting for first check",at:Date.now()}});
     await chrome.alarms.create(MONITOR_ALARM,{when:monitor.nextAt});
@@ -128,7 +138,7 @@ async function startMonitor(m){
   }finally{monitorBusy=false;}
 }
 async function monitorTick(manual=false){
-  if(monitorBusy||busy||pilotBusy||startBusy){
+  if(monitorBusy||busy||pilotBusy||startBusy||cycleBusy){
     const live=await getMonitor();
     if(live&&!manual)await chrome.alarms.create(MONITOR_ALARM,{when:Date.now()+2000});
     if(manual)throw Error("Another operation is in progress. Try again shortly.");
@@ -164,9 +174,14 @@ async function monitorTick(manual=false){
     if(!slots||!Number.isSafeInteger(slots.capacity)||!Number.isSafeInteger(slots.occupied)||slots.capacity<1||slots.occupied<0||slots.occupied>slots.capacity)throw Error("Unreadable inventory totals.");
     const full=async()=>{
       await still();
-      if(await stopMonitor("FULL — selling cycle ready for supervised handoff",slots,token)){
+      if(await stopMonitor(mon.autoCycle?"FULL — integrated cycle starting":"FULL — selling cycle ready for supervised handoff",slots,token)){
         const run=await getRun();
-        if(run?.tabId===mon.tabId)await stop("Inventory full — buffs stopped for supervised sale.");
+        if(run?.tabId===mon.tabId)await stop("Inventory full — buffs paused for sale.");
+        if(mon.autoCycle){
+          const cycle={token:crypto.randomUUID(),tabId:mon.tabId,nonce:mon.nonce,phase:"full",phaseAt:Date.now(),createdAt:Date.now(),monitor:mon,buff:run?.tabId===mon.tabId?run:null};
+          await chrome.storage.session.set({cycle,cycleResult:{status:"Full inventory verified. Starting integrated cycle.",phase:"full"}});
+          await chrome.alarms.create(CYCLE_ALARM,{when:Date.now()+1000});
+        }
       }
       return {ok:true};
     };
@@ -184,11 +199,94 @@ async function monitorTick(manual=false){
     if(manual)throw e;
   }finally{monitorBusy=false;}
 }
+const getCycle=async()=>(await chrome.storage.session.get("cycle")).cycle;
+async function endCycle(status,token=null,sale=null){
+ const live=await getCycle();if(token&&live?.token!==token)return;
+ await chrome.storage.session.remove("cycle");await chrome.alarms.clear(CYCLE_ALARM);
+ await chrome.storage.session.set({cycleResult:{status,sale:sale??live?.sale??null,phase:live?.phase??null}});
+}
+async function cycleTick(){
+ if(cycleBusy||monitorBusy||busy||startBusy||pilotBusy){if(await getCycle())await chrome.alarms.create(CYCLE_ALARM,{when:Date.now()+2000});return;}
+ cycleBusy=true;let c;
+ try{
+  c=await getCycle();if(!c||c.paused)return;
+  if(c.pending)throw Error("Prior action outcome unknown. No retry.");
+  if(Date.now()-c.createdAt>25*60000)throw Error("Cycle time limit reached.");
+  const until=Date.now()+15000;
+  const still=async()=>{if((await getCycle())?.token!==c.token)throw Error("Cycle stopped.");};
+  const send=async(type,extra={})=>{
+   await still();const tab=await chrome.tabs.get(c.tabId);if(!isTarget(tab))throw Error("Keep Zephyron active and visible.");
+   const r=await timed(chrome.tabs.sendMessage(c.tabId,{type,token:c.token,nonce:c.nonce,expires:Date.now()+2500,...extra},{frameId:0}));
+   if(!r?.ok)throw Error(r?.error||"Cycle game action unverified.");return r;
+  };
+  while(Date.now()<until){
+   await still();if(c.notBefore>Date.now()){await sleep(750);continue;}
+   if(Date.now()-c.phaseAt>phaseLimit(c.phase))throw Error("Timed out at "+c.phase+". No automatic retry.");
+   const p=(await send("cycleProbe")).probe;
+   const d=decideCycle(c.phase,p);
+   if(d.halt)throw Error(d.halt);
+   if(d.pause){
+    c.paused=true;c.phase=d.next;c.phaseAt=Date.now();
+    await still();await chrome.storage.session.set({cycle:c,cycleResult:{status:d.pause,phase:c.phase,sale:c.sale??null}});await chrome.alarms.clear(CYCLE_ALARM);return;
+   }
+   if(d.done){
+    if(!c.sale||!c.sale.slotsRemoved||c.sale.penyaGained<=0)throw Error("Sale not verified.");
+    const mon={...c.monitor,token:crypto.randomUUID(),nextAt:Date.now()+c.monitor.minutes*60000};
+    let restored=null;
+    if(c.buff){
+     const b=await timed(chrome.tabs.sendMessage(c.tabId,{type:"probe"},{frameId:0}));
+     if(!b?.nonce||b.nonce!==c.buff.nonce)throw Error("Buff page changed; not restarting.");
+     restored={...c.buff,token:crypto.randomUUID(),deadlines:firstDeadlines(c.buff.rows,Date.now(),false)};
+    }
+    await still();
+    await endCycle("Cycle complete — Auto Hunt verified, inventory monitoring resumed.",c.token,c.sale);
+    await chrome.storage.session.set({monitor:mon,monitorResult:{status:"Sale complete; waiting for next inventory check",slots:c.sale.after,at:Date.now()},...(restored?{run:restored}:{})});
+    await chrome.alarms.create(MONITOR_ALARM,{when:mon.nextAt});
+    if(restored)await schedule(restored);
+    return;
+   }
+   if(d.wait){await sleep(1000);continue;}
+   if(d.sale)c.sale=d.sale;
+   if(d.action){
+    let extra={action:d.action};
+    if(d.action==="interactBolpor"){
+     const {bolporTemplate}=await chrome.storage.local.get("bolporTemplate");
+     const tab=await chrome.tabs.get(c.tabId);if(!isTarget(tab))throw Error("Zephyron not active.");
+     const data=await timed(chrome.tabs.captureVisibleTab(tab.windowId,{format:"png"}),5000);
+     if(!data.startsWith("data:image/png;base64,"))throw Error("NPC capture unavailable.");
+     const bitmap=await createImageBitmap(await (await fetch(data)).blob());
+     const size=frameSize(bitmap.width,bitmap.height);
+     if(Math.abs((bitmap.width/bitmap.height)/(p.viewport.width/p.viewport.height)-1)>.02){bitmap.close();throw Error("NPC viewport changed.");}
+     const canvas=new OffscreenCanvas(size.width,size.height),ctx=canvas.getContext("2d");ctx.drawImage(bitmap,0,0,size.width,size.height);bitmap.close();
+     const match=findTemplate(ctx.getImageData(0,0,size.width,size.height),bolporTemplate);
+     if(!match.ok)throw Error("Bolpor recognition: "+match.reason);
+     extra={...extra,x:match.x,y:match.y,...p.viewport};
+    }
+    if(d.action==="sellJunk")extra.baseline=p.saleStats;
+    c.pending=d.action;await still();await chrome.storage.session.set({cycle:c,cycleResult:{status:"Executing "+d.action,phase:c.phase,sale:c.sale??null}});
+    await send("cycleAction",extra);
+    delete c.pending;
+   }
+   c.phase=d.next;c.phaseAt=Date.now();c.notBefore=Date.now()+(d.delay||650);
+   await still();await chrome.storage.session.set({cycle:c,cycleResult:{status:"Next: "+c.phase,phase:c.phase,sale:c.sale??null}});
+  }
+  await still();await chrome.alarms.create(CYCLE_ALARM,{when:Date.now()+1000});
+ }catch(e){if(c)await endCycle("Stopped: "+e.message,c.token);}
+ finally{cycleBusy=false;}
+}
+async function resumeCycle(){
+ if(cycleBusy)throw Error("Cycle action is in progress.");
+ const c=await getCycle();if(!c?.paused)throw Error("No paused cycle.");
+ if(Date.now()-c.createdAt>25*60000)throw Error("Cycle expired. Stop and restart monitoring.");
+ c.paused=false;c.phaseAt=Date.now();await chrome.storage.session.set({cycle:c});await chrome.alarms.create(CYCLE_ALARM,{when:Date.now()+1000});return {ok:true};
+}
 chrome.runtime.onMessage.addListener((m,sender,respond)=>{
   if(sender.id!==chrome.runtime.id || sender.url!==chrome.runtime.getURL("popup.html")) return;
   (async()=>{
     if(m.type==="start") return start(m);
     if(m.type==="monitorStart")return startMonitor(m);
+    if(m.type==="cycleStop"){await endCycle("Stopped by user — no further actions.");return {ok:true};}
+    if(m.type==="cycleResume")return resumeCycle();
     if(m.type==="monitorStop"){if(monitorBusy)throw Error("Wait for the current inventory check to finish.");await stopMonitor();return {ok:true};}
     if(m.type==="monitorNow")return monitorTick(true);
     if(["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk","pilotReturnAzria","pilotSearchFarm","pilotRouteFarm","pilotOpenHunt","pilotStartHunt","pilotCaptureNpc","pilotClickNpc"].includes(m.type))return pilotAction(m);
@@ -197,8 +295,8 @@ chrome.runtime.onMessage.addListener((m,sender,respond)=>{
     return {ok:false,error:"Unknown request"};
   })().then(respond,e=>respond({ok:false,error:e.message}));return true;
 });
-chrome.alarms.onAlarm.addListener(a=>{if(a.name===ALARM) void tick();if(a.name===MONITOR_ALARM)void monitorTick();});
-chrome.tabs.onRemoved.addListener(async id=>{const run=await getRun();if(run?.tabId===id)await stop("Selected game tab closed.");const mon=await getMonitor();if(mon?.tabId===id)await stopMonitor("Selected game tab closed.",null,mon.token);});
-chrome.tabs.onUpdated.addListener(async(id,change)=>{const run=await getRun();if(run?.tabId===id && (change.status==="loading"||change.url))await stop("Game page navigated or reloaded.");const mon=await getMonitor();if(mon?.tabId===id&&(change.status==="loading"||change.url))await stopMonitor("Game page navigated or reloaded.",null,mon.token);});
-chrome.runtime.onStartup.addListener(()=>{void stop("Browser restarted — stopped.");void stopMonitor("Browser restarted — stopped.");});
-chrome.runtime.onInstalled.addListener(()=>{void stop("Extension installed or updated — stopped.");void stopMonitor("Extension installed or updated — stopped.");});
+chrome.alarms.onAlarm.addListener(a=>{if(a.name===ALARM) void tick();if(a.name===MONITOR_ALARM)void monitorTick();if(a.name===CYCLE_ALARM)void cycleTick();});
+chrome.tabs.onRemoved.addListener(async id=>{const run=await getRun();if(run?.tabId===id)await stop("Selected game tab closed.");const mon=await getMonitor();if(mon?.tabId===id)await stopMonitor("Selected game tab closed.",null,mon.token);const c=await getCycle();if(c?.tabId===id)await endCycle("Selected game tab closed.",c.token);});
+chrome.tabs.onUpdated.addListener(async(id,change)=>{const run=await getRun();if(run?.tabId===id && (change.status==="loading"||change.url))await stop("Game page navigated or reloaded.");const mon=await getMonitor();if(mon?.tabId===id&&(change.status==="loading"||change.url))await stopMonitor("Game page navigated or reloaded.",null,mon.token);const c=await getCycle();if(c?.tabId===id&&(change.status==="loading"||change.url))await endCycle("Game page navigated or reloaded.",c.token);});
+chrome.runtime.onStartup.addListener(()=>{void stop("Browser restarted — stopped.");void stopMonitor("Browser restarted — stopped.");void endCycle("Browser restarted — cycle stopped.");});
+chrome.runtime.onInstalled.addListener(()=>{void stop("Extension installed or updated — stopped.");void stopMonitor("Extension installed or updated — stopped.");void endCycle("Extension updated — cycle stopped.");});
