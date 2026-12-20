@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flyff Buff Manager</title>
 <link rel="stylesheet" href="popup.css"></head><body>
-<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.5.3</p></div><span id="status">Stopped</span></header>
+<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.5.4</p></div><span id="status">Stopped</span></header>
 <p class="notice" id="target">Open the Echoes of Madrigal play page.</p>
 <div class="head"><span>On</span><span>Buff</span><span>Key</span><span>Min</span><span>Sec</span><span>Delay</span></div>
 <div id="rows"></div>
@@ -18,7 +18,7 @@
 <select id="monitorMinutes"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="20" selected>20 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select>
 <div class="actions" style="margin-top:8px"><button id="monitorStart">Start monitor</button><button class="danger" id="monitorStop">Stop monitor</button><button class="secondary" id="monitorNow">Check now</button></div>
 <p id="monitorStatus" role="status" aria-live="polite"></p>
-<p class="fine">Keep Zephyron active and visible; do not move the character or camera during a cycle. The cycle can pause for an unrecognized Close button. Stop does not undo completed actions.</p>
+<p class="fine">Keep Zephyron active and visible; do not move the character or camera during a cycle. The cycle can pause for an unrecognized Close button or weak Bolpor match. Only while paused for Bolpor recognition, adjust the camera (or open Bolpor’s dialogue manually), then Resume cycle. Stop does not undo completed actions.</p>
 <h2>Integrated cycle</h2>
 <p id="cycleStatus" role="status" aria-live="polite">Not started.</p>
 <div class="actions"><button id="cycleResume" class="secondary" disabled>Resume cycle</button><button id="cycleStop" class="danger" disabled>Stop cycle</button></div>
