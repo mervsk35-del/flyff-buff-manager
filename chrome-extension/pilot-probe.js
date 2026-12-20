@@ -150,7 +150,7 @@
     const money=/^((?:\d{1,3}(?:,\d{3})+|\d+))\s*penya$/;
     const penya=oneReading(inv,money,m=>num(m[1])),shopPenya=shopWallet(shop);
     const slots=oneReading(inv,/^(\d+)\s*\/\s*(\d+)\s*slots\s*\(\s*(\d+)\s*locked\s*\)$/,m=>({occupied:Number(m[1]),capacity:Number(m[2]),locked:Number(m[3])}));
-    if(penya===null||shopPenya!==penya||!Number.isSafeInteger(penya)||penya<0||!slots||!Object.values(slots).every(Number.isSafeInteger)||slots.capacity<1||slots.locked<0||slots.occupied<0||slots.occupied>slots.capacity||slots.locked>slots.occupied)return {...none,reason:"Sale disabled. Inventory Penya: "+(penya==null?"unreadable":penya.toLocaleString("en-US"))+"; shop Your Penya: "+(shopPenya==null?"unreadable":shopPenya.toLocaleString("en-US"))+"; slots: "+(slots==null?"unreadable":slots.occupied+"/"+slots.capacity+" ("+slots.locked+" locked)")+". Both balances must match and slots must be valid."};
+    if(penya===null||shopPenya!==penya||!Number.isSafeInteger(penya)||penya<0||!slots||!Object.values(slots).every(Number.isSafeInteger)||slots.capacity<1||slots.locked<0||slots.occupied<0||slots.occupied>slots.capacity||slots.locked>slots.capacity)return {...none,reason:"Sale disabled. Inventory Penya: "+(penya==null?"unreadable":penya.toLocaleString("en-US"))+"; shop Your Penya: "+(shopPenya==null?"unreadable":shopPenya.toLocaleString("en-US"))+"; slots: "+(slots==null?"unreadable":slots.occupied+"/"+slots.capacity+" ("+slots.locked+" locked)")+". Both balances must match and slots must be valid."};
     const stats={...slots,penya};
     const buttons=unique(exact(inv,"Sell junk").map(n=>n.closest("button,[role=button]")).filter(n=>n&&inv.contains(n)));
     const canClick=!unsafe&&!saleAttempt&&!visibleLabels.includes("Trade")&&buttons.length===1&&slots.occupied>0&&clickable(buttons[0]);
@@ -236,7 +236,7 @@
         if(!target||!clickable(target)||Date.now()>m.expires)throw Error("Control not verified. No click sent.");
         target.click(); // Ordinary DOM activation, exactly once; no coordinate fallback.
       }
-      return {ok:true,probe:{...probe,ready:false,canSelect:false,canTravel:false,canOpenMap:false,canSearch:false,canRoute:false,canStopRoute:false,canTrade:false,canSell:false,saleReport:saleReport(null)}};
+      return {ok:true,probe:{...probe,ready:false,canSelect:false,canTravel:false,canOpenMap:false,canSearch:false,canRoute:false,canStopRoute:false,canTrade:false,canSell:false,saleReport:saleAttempt?{before:saleAttempt.before,status:m.type==="pilotSellJunk"?"awaiting inspection":"unverified"}:null}};
     })().then(respond,e=>respond({ok:false,error:e.message}));
     return true;
   });
