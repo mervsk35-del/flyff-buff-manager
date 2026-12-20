@@ -35,7 +35,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.5");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.6");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -150,7 +150,7 @@ test("map distance within five metres reports nearby, not confirmed arrival",asy
 });
 
 const tradeAction={...menu,type:"pilotTradeBolpor",autoSellOff:true};
-function merchantTree({merchant="Bolpor",duplicate=false,shop=false,inventory=false,occluded=false,missingGoodbye=false,extraTrade=false,otherFocus=false,saleStats=false,invName="Zephyron",shopBalance="147,509,256 Penya",invBalance="147,509,256 Penya",slotText="195 / 240 slots (40 locked)",duplicateSell=false}={}){
+function merchantTree({merchant="Bolpor",duplicate=false,shop=false,inventory=false,occluded=false,missingGoodbye=false,extraTrade=false,otherFocus=false,saleStats=false,invName="Zephyron",shopBalance="147,509,256 Penya",invBalance="147,509,256 Penya",slotText="195 / 240 slots (40 locked)",duplicateSell=false,walletLabel="Your Penya",ambiguousWallet=false,includePrices=true}={}){
  let counter=0,clicks=[],all=[];
  function node(tag,text="",children=[]){
   const x=10+counter++*15;
@@ -169,7 +169,7 @@ function merchantTree({merchant="Bolpor",duplicate=false,shop=false,inventory=fa
  const title=node("h2",merchant),name=node("div",merchant),trade=node("button","Trade");
  const dialog=node("div","",[title,name,node("div","Dialogue"),trade,node("button","Introduction"),...(missingGoodbye?[]:[node("button","Goodbye")]),...(duplicate?[node("button","Trade")]:[])]);
  const shopMoney=node("span",shopBalance),invMoney=node("span",invBalance),slots=node("span",slotText);
- const shopPanel=node("div","",[node("h2","Shop"),node("span",merchant),node("button","Buy"),node("button","Buyback"),node("button","Quick sell"),...(saleStats?[shopMoney]:[])]);
+ const shopPanel=node("div","",[node("h2","Shop"),node("span",merchant),node("button","Buy"),node("button","Buyback"),node("button","Quick sell"),...(saleStats?[node("div","",[node("span",walletLabel),shopMoney,...(ambiguousWallet?[node("span","123 Penya")]:[])]),...(includePrices?[node("div","",[node("span","40 Penya"),node("span","70 Penya"),node("span","140 Penya")])]:[])]:[])]);
  const inventoryPanel=node("div","",[node("h2","Inventory"),node("button","Sort"),node("button","Lock"),node("button","Junk"),node("button","Sell junk"),...(duplicateSell?[node("button","Sell junk")]:[]),...(saleStats?[node("h2",invName),invMoney,slots]:[])]);
  const body=node("body","",[shop?shopPanel:dialog,...(inventory?[inventoryPanel]:[]),...(extraTrade?[node("button","Trade")]:[])]);
  return {title,name,trade,clicks,shopMoney,invMoney,slots,document:{body,documentElement:{},activeElement:{matches:()=>otherFocus},querySelectorAll:()=>body.querySelectorAll(),elementFromPoint:(x,y)=>occluded?body:all.find(n=>{const r=n.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})}};
@@ -228,4 +228,16 @@ test("locked items occupy slots, not a reduction in capacity",async()=>{
 });
 test("locked item count cannot exceed occupied slots",async()=>{
  const {send}=saleFixture({slotText:"30 / 240 slots (40 locked)"});assert.equal((await send(inspect)).probe.canSell,false);
+});
+
+test("shop item prices cannot be mistaken for wallet balance",async()=>{
+ const {send}=saleFixture({includePrices:true});const r=await send(inspect);assert.equal(r.probe.canSell,true);assert.equal(r.probe.saleStats.penya,147509256);
+});
+test("unlabelled or ambiguous shop wallet fails closed, even when other prices match",async()=>{
+ for(const opts of [{walletLabel:"Not a wallet"},{ambiguousWallet:true}]){
+  const {tree,send}=saleFixture(opts);const r=await send(inspect);assert.equal(r.probe.canSell,false);assert.match(r.probe.saleReason,/shop Your Penya: unreadable/);assert.equal((await send(sellAction)).ok,false);assert.deepEqual(tree.clicks,[]);
+ }
+});
+test("mismatched balances show separate readings",async()=>{
+ const {send}=saleFixture({shopBalance:"150,000,000 Penya"});const r=await send(inspect);assert.equal(r.probe.canSell,false);assert.match(r.probe.saleReason,/Inventory Penya: 147,509,256; shop Your Penya: 150,000,000/);
 });
