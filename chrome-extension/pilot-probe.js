@@ -235,11 +235,16 @@
     target.dispatchEvent(new MouseEvent("mouseup",{...common,buttons:0}));
     target.dispatchEvent(new MouseEvent("click",{...common,buttons:0,detail:1}));
   }
-  function closeControl(root){
+  function closeControl(root,extraLabels=[]){
     if(!root)return null;
     const nodes=[...root.querySelectorAll("button,[role=button]")].filter(n=>["BUTTON"].includes(n.tagName)||n.getAttribute("role")==="button");
-    const buttons=unique(nodes.filter(n=>[n.getAttribute("aria-label"),n.getAttribute("title"),n.textContent].some(v=>["close","×","✕","✖","x"].includes(norm(v)))&&clickable(n)));
+    const buttons=unique(nodes.filter(n=>[n.getAttribute("aria-label"),n.getAttribute("title"),n.textContent].some(v=>["close","×","✕","✖","x",...extraLabels].includes(norm(v)))&&clickable(n)));
     return buttons.length===1?buttons[0]:null;
+  }
+  function inventoryCloseControl(root){
+    // Key 7 opens the inventory but is not a toggle. Use only the actual
+    // uniquely identified Close affordance within the verified inventory.
+    return closeControl(root,["close inventory","close window","close (esc)"]);
   }
   function cycleInspect(){
     const probe=state(),active=document.activeElement,has=x=>probe.labels.includes(x);
@@ -248,7 +253,7 @@
     const nav=navigationControls(probe.labels,active,true),merchant=merchantControls(probe.labels,unsafe);
     const hunt=huntControls(unsafe,other,true),sale=saleControls(merchant,unsafe,probe.labels,true);
     const slots=inventorySlots(merchant.inventoryPanel);
-    return {probe:{...probe,unsafe,slots,canStopHunt:!!hunt.stop,canStartHunt:!!hunt.start,canCloseHunt:!!closeControl(hunt.root),canCloseShop:!!closeControl(merchant.shopPanel),canCloseMap:!!closeControl(nav.panel),canFarmRoute:!!nav.farmRoute,canSell:!!sale.button,saleStats:sale.stats,saleReport:saleReport(sale.stats),viewport:{width:innerWidth,height:innerHeight}},nav,merchant,hunt,sale};
+    return {probe:{...probe,unsafe,slots,canStopHunt:!!hunt.stop,canStartHunt:!!hunt.start,canCloseHunt:!!closeControl(hunt.root),canCloseShop:!!closeControl(merchant.shopPanel),canCloseInventory:!!inventoryCloseControl(merchant.inventoryPanel),canCloseMap:!!closeControl(nav.panel),canFarmRoute:!!nav.farmRoute,canSell:!!sale.button,saleStats:sale.stats,saleReport:saleReport(sale.stats),viewport:{width:innerWidth,height:innerHeight}},nav,merchant,hunt,sale};
   }
   async function cycleCommand(m){
     if(m.nonce!==nonce||!Number.isFinite(m.expires)||Date.now()>m.expires)throw Error("Cycle authorization expired or game page changed.");
@@ -264,7 +269,7 @@
     const clean=()=>{if(!p.ready)throw Error("A game dialog or text field is open.");};
     const choose=(t)=>{if(!t||!clickable(t))throw Error("Required visible control not verified: "+a);target=t;};
     switch(a){
-      case "closeFullInventory": if(!p.slots||p.slots.occupied!==p.slots.capacity||p.unsafe||p.bolporShop||p.huntPanel||p.map)throw Error("Full inventory not verified.");key="7";break;
+      case "closeFullInventory": if(!p.slots||p.slots.occupied!==p.slots.capacity||p.unsafe||p.bolporShop||p.huntPanel||p.map)throw Error("Full inventory not verified.");choose(inventoryCloseControl(merchant.inventoryPanel));break;
       case "openHuntBefore":case "openHuntAfter":clean();key="6";break;
       case "stopHunt":choose(hunt.stop);break;
       case "closeHuntBefore":if(hunt.status!=="stopped"||p.unsafe)throw Error("Auto Hunt not confirmed stopped.");choose(closeControl(hunt.root));break;
@@ -287,7 +292,7 @@
         if(!p.canSell||!sale.stats||p.unsafe||JSON.stringify(sale.stats)!==JSON.stringify(m.baseline)||sale.stats.occupied!==sale.stats.capacity)throw Error("Full inventory and matching sale totals no longer verified.");
         choose(sale.button);saleAttempt={before:sale.stats};break;
       case "closeShop":if(p.saleReport?.status!=="consistent"||p.unsafe)throw Error("Sale not verified.");choose(closeControl(merchant.shopPanel));break;
-      case "closeSoldInventory":if(!p.slots||p.slots.occupied>=p.slots.capacity||p.unsafe||p.bolporShop||p.huntPanel||p.map)throw Error("Inventory not verified after sale.");key="7";break;
+      case "closeSoldInventory":if(!p.slots||p.slots.occupied>=p.slots.capacity||p.unsafe||p.bolporShop||p.huntPanel||p.map)throw Error("Inventory not verified after sale.");choose(inventoryCloseControl(merchant.inventoryPanel));break;
       case "returnAzria":clean();key="5";break;
       case "searchFarm":choose(nav.farmSearch);search="Ghost of the Forgotten King";break;
       case "routeFarm":if(nav.farmDistance>2000)throw Error("Azria proximity not verified.");choose(nav.farmRoute);break;
@@ -337,7 +342,10 @@
     if(m.type==="monitorClose"){
       if(monitorOpened!==m.token||!slots)throw Error("Only the monitor-opened verified inventory may be closed.");
       if(slots.occupied===slots.capacity)return {ok:true,full:true,slots};
-      monitorOpened=null;press7();return {ok:true,slots};
+      const close=inventoryCloseControl(inv.inventoryPanel);
+      if(!close||!clickable(close))throw Error("Inventory Close button not verified. Close inventory manually; no shortcut repeated.");
+      if(Date.now()>m.expires)throw Error("Inventory close check expired.");
+      monitorOpened=null;close.click();return {ok:true,slots};
     }
     if(m.type==="monitorVerifyClosed"){
       if(!live.ready||inventoryAppearsOpen)throw Error("Inventory did not close; close it manually.");
