@@ -76,3 +76,6 @@ This is exactly one sale dispatch per loaded game document; no confirmation dial
 
 ## Inventory capacity correction v1.3.5
 Locked means protected occupied items, not unavailable inventory slots. All 240 slots count toward capacity; at 195 occupied, 45 remain, and occupancy is 81.25%. Validation accepts occupancy up to total capacity and requires the locked-item count to be no greater than occupancy. Both simulator copies use the same 240-slot model. The live pilot displays free slots and locked items separately. No change to the one-shot sale guard.
+
+## Wallet parser correction v1.3.6
+The live screenshot for v1.3.5 showed matching shop and inventory Penya balances but the sale remained disabled. The shop has many visible item prices ending in Penya, which the old full-panel parser treated as competing wallet readings. This version scopes the shop reading to the unique "Your Penya" label and its nearest containing balance region. If that region lacks a unique valid number or the inventory balance differs, selling remains disabled. The diagnostic now reports the individual inventory balance, labelled shop balance, and slot reading on reconciliation failure. This parser change does not relax sale confirmations or the one-click limit. Live confirmation is still required.
