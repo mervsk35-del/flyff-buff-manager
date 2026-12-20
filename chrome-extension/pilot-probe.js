@@ -1,7 +1,7 @@
 /* Zephyron-only supervised teleport and built-in map navigation. Supervised Bolpor Trade and one marked-junk sale per page. */
 (() => {
   const nonce=crypto.randomUUID();
-  let inspectedAt=0,authorized=new Set(),inspectedSale=null,saleAttempt=null,returnAttempt=false,farmRouteAttempt=false,huntStartAttempt=false,npcAttempt=false,npcCapture=null;
+  let inspectedAt=0,authorized=new Set(),inspectedSale=null,saleAttempt=null,returnAttempt=false,farmRouteAttempt=false,huntStartAttempt=false,npcAttempt=false,npcCapture=null,monitorOpened=null;
   const permitted=()=>location.origin==="https://echoesofmadrigal.com"&&(location.pathname==="/play/next"||location.pathname.startsWith("/play/next/"));
   const isZephyron=()=>/^Zephyron\s*[-–—]\s*Echoes of Madrigal$/i.test(document.title.trim());
   const expectedLabels=new Set(["Teleport","Towns","Darkon 2","Travel","Bolpor","Trade","Inventory","Sell junk","Shop","Auto Hunt","Stop","Start","World Map","Find me","Search","Legend","NPCs","Introduction","Goodbye","Buy","Buyback","Quick sell","Sort","Loot","Lock","Junk","Auto"]);
@@ -159,6 +159,12 @@
     return null;
   }
   const num=x=>Number(x.replaceAll(",",""));
+  function inventorySlots(inv){
+    if(!inv||exact(inv,"Zephyron").length!==1)return null;
+    const slots=oneReading(inv,/^(\d+)\s*\/\s*(\d+)\s*slots\s*\(\s*(\d+)\s*locked\s*\)$/,m=>({occupied:Number(m[1]),capacity:Number(m[2]),locked:Number(m[3])}));
+    if(!slots||!Object.values(slots).every(Number.isSafeInteger)||slots.capacity<1||slots.locked<0||slots.occupied<0||slots.occupied>slots.capacity||slots.locked>slots.capacity)return null;
+    return slots;
+  }
   function saleControls(merchant,unsafe,visibleLabels){
     const none={button:null,stats:null,reason:"Bolpor shop and Zephyron inventory must be verified."};
     if(!merchant.shop||!merchant.inventory)return none;
@@ -166,12 +172,12 @@
     if(exact(inv,"Zephyron").length!==1)return {...none,reason:"Inventory character identity not verified."};
     const money=/^((?:\d{1,3}(?:,\d{3})+|\d+))\s*penya$/;
     const penya=oneReading(inv,money,m=>num(m[1])),shopPenya=shopWallet(shop);
-    const slots=oneReading(inv,/^(\d+)\s*\/\s*(\d+)\s*slots\s*\(\s*(\d+)\s*locked\s*\)$/,m=>({occupied:Number(m[1]),capacity:Number(m[2]),locked:Number(m[3])}));
+    const slots=inventorySlots(inv);
     if(penya===null||shopPenya!==penya||!Number.isSafeInteger(penya)||penya<0||!slots||!Object.values(slots).every(Number.isSafeInteger)||slots.capacity<1||slots.locked<0||slots.occupied<0||slots.occupied>slots.capacity||slots.locked>slots.capacity)return {...none,reason:"Sale disabled. Inventory Penya: "+(penya==null?"unreadable":penya.toLocaleString("en-US"))+"; shop Your Penya: "+(shopPenya==null?"unreadable":shopPenya.toLocaleString("en-US"))+"; slots: "+(slots==null?"unreadable":slots.occupied+"/"+slots.capacity+" ("+slots.locked+" locked)")+". Both balances must match and slots must be valid."};
     const stats={...slots,penya};
     const buttons=unique(exact(inv,"Sell junk").map(n=>n.closest("button,[role=button]")).filter(n=>n&&inv.contains(n)));
-    const canClick=!unsafe&&!saleAttempt&&!visibleLabels.includes("Trade")&&buttons.length===1&&slots.occupied>0&&clickable(buttons[0]);
-    return {stats,button:canClick?buttons[0]:null,reason:saleAttempt?"One sale attempt already recorded; no retry.":canClick?"Sell junk verified; review marked items first.":"Sell junk button unavailable or unsafe."};
+    const canClick=!unsafe&&!saleAttempt&&!visibleLabels.includes("Trade")&&buttons.length===1&&slots.occupied===slots.capacity&&clickable(buttons[0]);
+    return {stats,button:canClick?buttons[0]:null,reason:saleAttempt?"One sale attempt already recorded; no retry.":slots.occupied!==slots.capacity?"Inventory is not full. Selling disabled.":canClick?"Full inventory and Sell junk verified; review marked items first.":"Sell junk button unavailable or unsafe."};
   }
   function saleReport(stats){
     if(!saleAttempt)return null;
@@ -220,7 +226,47 @@
     const ready=canvas&&!unsafe&&!dialogOpen&&!hunt.panel;
     return {nonce,canvas,labels:visibleLabels,ready,canCaptureNpc:ready&&!npcAttempt,npcAttempt,huntPanel:hunt.panel,huntStatus:hunt.status,canOpenHunt:ready,canStartHunt:!!hunt.start,huntStartAttempt,canReturnAzria:ready&&!returnAttempt,returnAttempt,canOpenMap:ready,canSelect:!!controls.select,canTravel:!!controls.travel,destinationVerified:controls.detailVerified,canSearch:!!nav.search,canRoute:!!nav.route,canStopRoute:!!nav.stop,map:nav.map,canFarmSearch:!!nav.farmSearch,canFarmRoute:!!nav.farmRoute,farmDistance:nav.farmDistance??null,farmNearby:!!nav.farmNearby,farmRouteAttempt,distance:nav.distance,flag:nav.flag,nearby:nav.nearby,canTrade:!!merchant.trade,bolporDialog:merchant.dialog,bolporShop:merchant.shop,inventoryVerified:merchant.inventory,canSell:!!sale.button,saleStats:sale.stats,saleReason:sale.reason,saleReport:saleReport(sale.stats)};
   }
+  async function inventoryMonitor(m){
+    const probe=state();
+    if(m.type==="monitorProbe")return {ok:true,nonce,canvas:probe.canvas};
+    if(m.nonce!==nonce||!Number.isFinite(m.expires)||Date.now()>m.expires)throw Error("Inventory check expired or game page changed.");
+    const {monitor}=await chrome.storage.session.get("monitor");
+    if(!monitor||monitor.token!==m.token||Date.now()>m.expires)throw Error("Inventory monitor stopped.");
+    const live=state(),has=x=>live.labels.includes(x);
+    const active=document.activeElement;
+    const unsafe=active?.matches("input,textarea,select,[contenteditable]")||active?.isContentEditable||active?.tagName==="IFRAME";
+    if(!live.canvas||unsafe||live.huntPanel||has("World Map")||has("Shop")||has("Trade")||(has("Teleport")&&(has("Towns")||has("Travel"))))throw Error("Close game menus and chat before checking inventory.");
+    const inv=merchantControls(live.labels,unsafe);
+    const slots=inventorySlots(inv.inventoryPanel);
+    const press7=()=>{
+      const target=document.querySelector("canvas");
+      if(!target||Date.now()>m.expires)throw Error("Inventory shortcut unavailable.");
+      for(const type of ["keydown","keyup"])target.dispatchEvent(new KeyboardEvent(type,{key:"7",code:"Digit7",bubbles:true,cancelable:true}));
+    };
+    if(m.type==="monitorOpen"){
+      if(slots)return {ok:true,opened:false,slots};
+      if(!live.ready||has("Inventory")||has("Sell junk"))throw Error("Inventory is already open but its totals are unreadable.");
+      monitorOpened=m.token;press7();return {ok:true,opened:true};
+    }
+    if(m.type==="monitorRead"){
+      if(!slots)throw Error("Inventory totals or character identity not verified.");
+      return {ok:true,slots};
+    }
+    if(m.type==="monitorClose"){
+      if(monitorOpened!==m.token||!slots)throw Error("Only the monitor-opened verified inventory may be closed.");
+      if(slots.occupied===slots.capacity)return {ok:true,full:true,slots};
+      monitorOpened=null;press7();return {ok:true,slots};
+    }
+    if(m.type==="monitorVerifyClosed"){
+      if(!live.ready||has("Inventory")||has("Sell junk"))throw Error("Inventory did not close; close it manually.");
+      return {ok:true};
+    }
+    throw Error("Unknown monitor action.");
+  }
   chrome.runtime.onMessage.addListener((m,sender,respond)=>{
+    if(sender.id===chrome.runtime.id&&["monitorProbe","monitorOpen","monitorRead","monitorClose","monitorVerifyClosed"].includes(m.type)){
+      inventoryMonitor(m).then(respond,e=>respond({ok:false,error:e.message}));return true;
+    }
     if(sender.id!==chrome.runtime.id||!["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk","pilotReturnAzria","pilotSearchFarm","pilotRouteFarm","pilotOpenHunt","pilotStartHunt","pilotCaptureNpc","pilotClickNpc"].includes(m.type))return;
     (async()=>{
       if(m.type==="pilotClickNpc"){
