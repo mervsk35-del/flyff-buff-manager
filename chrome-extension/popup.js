@@ -1,7 +1,7 @@
 import {defaults,allowed,validate} from "./core.mjs";
 const $=id=>document.getElementById(id);
 const rows=$("rows");
-let activeTab, controls=[],pending=false,pilotPending=false,pilotNonce=null;
+let activeTab, controls=[],pending=false,pilotPending=false,pilotNonce=null,pilotPermissions={};
 function element(tag,props={}) {return Object.assign(document.createElement(tag),props);}
 function paint(data) {
   rows.replaceChildren(); controls=[];
@@ -27,7 +27,9 @@ async function refresh(){
   $("target").textContent=run?"Target: "+run.title:allowed(activeTab?.url)?"Game tab selected":"Open the Echoes of Madrigal play page, then click this extension.";
   $("start").disabled=!!run||pending||pilotPending||!allowed(activeTab?.url);
   $("inspect").disabled=!!run||pending||pilotPending||!allowed(activeTab?.url);
-  $("menu").disabled=!!run||pending||pilotPending||!pilotNonce||!allowed(activeTab?.url);
+  $("menu").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.ready||!allowed(activeTab?.url);
+  $("selectTown").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.canSelect||!allowed(activeTab?.url);
+  $("travelTown").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.canTravel||!allowed(activeTab?.url);
   if(run)pilotNonce=null;$("stop").disabled=!run||pending;$("save").disabled=!!run||pending;$("immediate").disabled=!!run||pending;
   controls.forEach((c,i)=>{for(const k of ["enabled","name","key","minutes","seconds","delay"])c[k].disabled=!!run||pending;const d=run?.deadlines[i];c.countdown.textContent=d==null?"":("Next: "+Math.ceil(Math.max(0,d-Date.now())/1000)+" s (estimate)");});
   $("history").textContent=history.slice(-8).map(x=>new Date(x.at).toLocaleTimeString()+"  "+x.msg).join("\n")||"No activity yet.";
@@ -45,7 +47,7 @@ async function action(type) {
 }
 async function pilotAction(type){
   if(pending||pilotPending)return;
-  if(type==="pilotMenu"&&!pilotNonce)return;
+  if(type!=="pilotInspect"&&!pilotNonce)return;
   pilotPending=true;
   const nonce=pilotNonce;
   pilotNonce=null;
@@ -53,9 +55,10 @@ async function pilotAction(type){
     await refresh();
     const result=await chrome.runtime.sendMessage({type,tabId:activeTab?.id,nonce});
     if(!result?.ok)throw Error(result?.error||"Live test unavailable.");
-    if(type==="pilotInspect"&&result.probe?.ready)pilotNonce=result.probe.nonce;
+    if(type==="pilotInspect"){pilotPermissions=result.probe||{};if(pilotPermissions.ready||pilotPermissions.canSelect||pilotPermissions.canTravel)pilotNonce=result.probe.nonce;}
     const labels=result.probe?.labels?.join(", ")||"none";
-    $("pilotResult").textContent=(type==="pilotMenu"?"Sent ordinary key 4 once; menu activation unverified. Inspect again to check. ":"Zephyron tab verified by title. ")+(result.probe?.ready?"Ready for menu test. ":"")+ "Canvas: "+(result.probe?.canvas?"yes":"no")+". Visible labels: "+labels+".";
+    const actionText={pilotMenu:"Sent key 4 once. Inspect again to check the menu.",pilotSelectTown:"Selected Darkon 2 once; inspect again to verify the details.",pilotTravel:"Clicked Travel once for verified free Darkon 2. Arrival not verified; check the game.",pilotInspect:"Zephyron tab verified by title."};
+    $("pilotResult").textContent=actionText[type]+" "+(type==="pilotInspect"?(result.probe?.canTravel?"Darkon 2 free town details verified; Travel enabled. ":result.probe?.canSelect?"Darkon 2 list entry verified; selection enabled. ":result.probe?.ready?"Ready for menu test. ":"No safe action enabled; check menu and labels. "):"")+"Visible labels: "+labels+".";
   }catch(e){$("pilotResult").textContent="Stopped: "+e.message;}
   finally{pilotPending=false;await refresh();}
 }
@@ -63,6 +66,8 @@ async function pilotAction(type){
   $("sim").onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL("autosell.html")});
   $("inspect").onclick=()=>pilotAction("pilotInspect");
   $("menu").onclick=()=>pilotAction("pilotMenu");
+  $("selectTown").onclick=()=>pilotAction("pilotSelectTown");
+  $("travelTown").onclick=()=>pilotAction("pilotTravel");
   [activeTab]=await chrome.tabs.query({active:true,currentWindow:true});
   const {settings}=await chrome.storage.local.get("settings");
   const {run}=await chrome.storage.session.get("run");
