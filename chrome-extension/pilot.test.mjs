@@ -36,7 +36,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.2");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.3");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -661,4 +661,33 @@ test("unrecognized inventory Close pauses integrated cycle at verified full or s
  assert.equal(decideCycle("full",{slots:{occupied:240,capacity:240}}).next,"huntOpen");
  assert.ok(decideCycle("full",{slots:{occupied:240,capacity:240}}).pause);
  assert.ok(decideCycle("inventoryClose",{slots:{occupied:35,capacity:240}}).pause);
+});
+
+test("cycle clears the actual stale Azria flag after Darkon teleport; local routes are not cleared",async()=>{
+ for(const [flag,shouldClear] of [["Flag: 16444, 17138 17917 m away",true],["Flag: 16444, 17138 17,917 m away (walking)",true],["Flag: 16444, 17138 120 m away",false],["Flag: unreadable",false]]){
+  const tree=mapTree({query:"",flag});
+  const f=fixture({cycle:{token:"cycle1",pending:"clearTownRoute"},tree});
+  const p=await f.send({type:"cycleProbe",nonce:"nonce",token:"cycle1",expires:110000});
+  assert.equal(p.ok,true,JSON.stringify(p));
+  assert.equal(p.probe.canClearStaleRoute,shouldClear,flag);
+  assert.equal(p.probe.canSearch,false);
+  const r=await f.send(cycleMessage("clearTownRoute"));
+  assert.equal(r.ok,shouldClear,flag);assert.deepEqual(tree.clicks,shouldClear?["Stop"]:[]);
+  if(shouldClear){assert.equal((await f.send(cycleMessage("clearTownRoute"))).ok,false);tree.flagNode.text="";const cleared=await f.send({type:"cycleProbe",nonce:"nonce",token:"cycle1",expires:110000});assert.equal(cleared.probe.flag,"no flag");assert.equal(cleared.probe.canSearch,true);}
+ }
+});
+test("cycle clears verified distant Bolpor flag after Azria return",async()=>{
+ const tree=mapTree({query:"",flag:"Flag: 3832, 4357 17917 m away"});
+ const f=fixture({cycle:{token:"cycle1",pending:"clearFarmRoute"},tree});
+ assert.equal((await f.send(cycleMessage("clearFarmRoute"))).ok,true);
+ assert.deepEqual(tree.clicks,["Stop"]);
+});
+test("after teleport, clear a stale flag once and wait for no flag before searching",()=>{
+ for(const [phase,clear,waitPhase] of [["townSearch","clearTownRoute","townFlagCleared"],["farmSearch","clearFarmRoute","farmFlagCleared"]]){
+  assert.equal(decideCycle(phase,{map:true,flagDistance:17917,canClearStaleRoute:true}).action,clear);
+  assert.equal(decideCycle(phase,{map:true,flagDistance:17917,canClearStaleRoute:true}).next,waitPhase);
+  assert.ok(decideCycle(waitPhase,{map:true,flag:"other or unreadable flag",canClearStaleRoute:true}).wait);
+  assert.equal(decideCycle(waitPhase,{map:true,flag:"no flag"}).next,phase);
+  assert.ok(decideCycle(phase,{map:true,flagDistance:17917}).pause);
+ }
 });
