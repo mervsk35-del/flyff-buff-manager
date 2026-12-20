@@ -315,6 +315,10 @@
     if(!live.canvas||unsafe||live.huntPanel||has("World Map")||has("Shop")||has("Trade")||(has("Teleport")&&(has("Towns")||has("Travel"))))throw Error("Close game menus and chat before checking inventory.");
     const inv=merchantControls(live.labels,unsafe);
     const slots=inventorySlots(inv.inventoryPanel);
+    // The assigned key-7 hotbar shortcut itself exposes an "Inventory" label.
+    // That label alone is not an open inventory panel. Real panel controls or a
+    // structurally identified inventory must still block toggling unreadable UI.
+    const inventoryAppearsOpen=inv.inventory||has("Sell junk")||(has("Inventory")&&["Sort","Lock","Junk"].some(has));
     const press7=()=>{
       const target=document.querySelector("canvas");
       if(!target||Date.now()>m.expires)throw Error("Inventory shortcut unavailable.");
@@ -322,7 +326,8 @@
     };
     if(m.type==="monitorOpen"){
       if(slots)return {ok:true,opened:false,slots};
-      if(!live.ready||has("Inventory")||has("Sell junk"))throw Error("Inventory is already open but its totals are unreadable.");
+      if(inventoryAppearsOpen)throw Error("Inventory panel detected but totals or character identity are unreadable.");
+      if(!live.ready)throw Error("Game screen is not clear for opening inventory.");
       monitorOpened=m.token;press7();return {ok:true,opened:true};
     }
     if(m.type==="monitorRead"){
@@ -335,7 +340,7 @@
       monitorOpened=null;press7();return {ok:true,slots};
     }
     if(m.type==="monitorVerifyClosed"){
-      if(!live.ready||has("Inventory")||has("Sell junk"))throw Error("Inventory did not close; close it manually.");
+      if(!live.ready||inventoryAppearsOpen)throw Error("Inventory did not close; close it manually.");
       return {ok:true};
     }
     throw Error("Unknown monitor action.");
