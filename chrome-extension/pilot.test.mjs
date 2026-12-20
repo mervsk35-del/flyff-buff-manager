@@ -35,7 +35,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.8");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.9");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -92,7 +92,7 @@ test("expired travel authorization cannot click",async()=>{
 });
 
 const mapAction={...menu,type:"pilotMap"},searchAction={...menu,type:"pilotSearchBolpor"},routeAction={...menu,type:"pilotRouteBolpor"},stopAction={...menu,type:"pilotStopRoute"};
-function mapTree({query="Bolpor",distance=70,flag="",duplicate=false,kind="Shop",otherFocus=false}={}){
+function mapTree({query="Bolpor",distance=70,flag="",duplicate=false,kind="Shop",otherFocus=false,nameText="Bolpor"}={}){
  let counter=0,clicks=[],events=[],all=[];
  class InputElement {
    constructor(){this._value=query;}
@@ -113,12 +113,12 @@ function mapTree({query="Bolpor",distance=70,flag="",duplicate=false,kind="Shop"
   children.forEach(c=>c.parentElement=n);all.push(n);return n;
  }
  const input=node("input","",[],new InputElement());input.type="text";
- const name=node("span","Bolpor"),dist=node("small",kind+", "+distance+" m"),row=node("div","",[name,dist]);
+ const name=node("span",nameText),dist=node("small",kind+", "+distance+" m"),row=node("div","",[name,dist]);
  const flagNode=node("span",flag);
- const panel=node("div","",[node("h1","World Map"),node("span","Search"),input,row,...(duplicate?[node("span","Bolpor")]:[]),node("span","Legend"),node("button","Find me"),flagNode,node("button","Stop")]);
+ const panel=node("div","",[node("h1","World Map"),node("span","Search"),input,row,...(duplicate?[node("span",nameText)]:[]),node("span","Legend"),node("button","Find me"),flagNode,node("button","Stop")]);
  const body=node("body","",[panel]);
  const document={body,documentElement:{},activeElement:otherFocus?{matches:()=>true}:input,querySelectorAll:q=>body.querySelectorAll(q),elementFromPoint:(x,y)=>all.find(n=>{const r=n.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})};
- return {document,InputElement,input,clicks,events,flagNode,dist};
+ return {document,InputElement,input,clicks,events,flagNode,dist,name};
 }
 function mapFixture(opts={}){const tree=mapTree(opts);return {tree,...fixture({tree})};}
 test("M opens map once from inspected clear game state",async()=>{
@@ -266,4 +266,52 @@ for(const opts of [{labels:["Inventory","Sell junk"]},{labels:["Trade","Bolpor"]
 test("Azria shortcut rejects stale authorization and changed character",async()=>{
  const f=fixture();await f.send(inspect);f.advance(31000);assert.equal((await f.send({...azriaAction,expires:140000})).ok,false);assert.equal(f.events.length,0);
  const g=fixture();await g.send(inspect);g.document.title="Other - Echoes of Madrigal";assert.equal((await g.send(azriaAction)).ok,false);assert.equal(g.events.length,0);
+});
+
+const farmName="Ghost of the Forgotten King";
+const farmSearch={...menu,type:"pilotSearchFarm",farmConfirmed:true};
+const farmRoute={...menu,type:"pilotRouteFarm",farmConfirmed:true};
+const farmOptions={query:farmName,nameText:farmName,kind:"Lv.113 monster",distance:700};
+test("farm search uses exact monster name and only one input event",async()=>{
+ const {tree,send}=mapFixture({...farmOptions,query:"Gho"});
+ assert.equal((await send(inspect)).probe.canFarmSearch,true);
+ assert.equal((await send({...farmSearch,farmConfirmed:false})).ok,false);
+ assert.deepEqual(tree.events,[]);
+ await send(inspect);
+ assert.equal((await send(farmSearch)).ok,true);
+ assert.equal(tree.input.value,farmName);
+ assert.deepEqual(tree.events,["input"]);
+ assert.equal((await send(farmRoute)).ok,false);
+});
+test("regular level 113 monster route requested once, not an arrival claim",async()=>{
+ const {tree,send}=mapFixture(farmOptions);
+ const r=await send(inspect);
+ assert.equal(r.probe.canFarmRoute,true);assert.equal(r.probe.farmDistance,700);assert.equal(r.probe.farmNearby,false);
+ assert.equal((await send(farmRoute)).ok,true);assert.deepEqual(tree.clicks,[farmName]);
+ assert.equal((await send(inspect)).probe.canFarmRoute,false);
+ assert.equal((await send(farmRoute)).ok,false);
+ assert.deepEqual(tree.clicks,[farmName]);
+});
+for(const opts of [{nameText:"Giant "+farmName},{nameText:"Ghost of the Forgotten Prince"},{kind:"Lv.117 monster"},{kind:"Shop"},{duplicate:true},{distance:3},{flag:"Flag: 16413, 17218 70 m away"},{flag:"Flag: unknown"},{query:"Bolpor"},{otherFocus:true}])test("farm route rejects wrong or unsafe result: "+JSON.stringify(opts),async()=>{
+ const {tree,send}=mapFixture({...farmOptions,...opts});
+ assert.equal((await send(inspect)).probe.canFarmRoute,false);
+ assert.equal((await send(farmRoute)).ok,false);
+ assert.deepEqual(tree.clicks,[]);
+});
+test("farm route requires confirmation and rechecks live target",async()=>{
+ const {tree,send}=mapFixture(farmOptions);
+ await send(inspect);
+ assert.equal((await send({...farmRoute,farmConfirmed:false})).ok,false);
+ await send(inspect);tree.name.text="Giant "+farmName;
+ assert.equal((await send(farmRoute)).ok,false);
+ assert.deepEqual(tree.clicks,[]);
+});
+test("farm route blocks expired authorization",async()=>{
+ const {tree,send,advance}=mapFixture(farmOptions);
+ await send(inspect);advance(31000);
+ assert.equal((await send({...farmRoute,expires:140000})).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+test("farm distance 3 m with no flag is proximity evidence only",async()=>{
+ const {send}=mapFixture({...farmOptions,distance:3});
+ const r=await send(inspect);assert.equal(r.probe.farmNearby,true);assert.equal(r.probe.canFarmRoute,false);
 });
