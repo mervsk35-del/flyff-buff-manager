@@ -1,14 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
+import {decideCycle,phaseLimit} from "./cycle-core.mjs";
 import {readFileSync} from "node:fs";
 const source=file=>readFileSync(new URL(file,import.meta.url),"utf8");
-function fixture({title="Zephyron - Echoes of Madrigal",visibility="visible",url="https://echoesofmadrigal.com/play/next/",editable=false,run=null,monitor=null,labels=[],tree=null}={}){
+function fixture({title="Zephyron - Echoes of Madrigal",visibility="visible",url="https://echoesofmadrigal.com/play/next/",editable=false,run=null,monitor=null,cycle=null,labels=[],tree=null}={}){
  let listener,events=[],now=100000;
  const canvas={dispatchEvent:e=>events.push([e.type,e.key,e.code])};
  const nodes=labels.map(val=>({getBoundingClientRect:()=>({width:10,height:10,bottom:10,right:10,top:0,left:0}),getAttribute:()=>null,childElementCount:0,textContent:val}));
  const document={elementFromPoint:()=>canvas,title,visibilityState:visibility,activeElement:{matches:()=>editable},querySelector:()=>canvas,querySelectorAll:()=>nodes,...tree?.document};
- const ctx={document,window:{},PointerEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},MouseEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},HTMLInputElement:tree?.InputElement,Event:class{constructor(type,init){this.type=type;Object.assign(this,init);}},location:new URL(url),crypto:{randomUUID:()=>"nonce"},Date:{now:()=>now},innerWidth:1000,innerHeight:1000,getComputedStyle:()=>({visibility:"visible",opacity:"1",display:"block",pointerEvents:"auto"}),KeyboardEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},chrome:{runtime:{id:"test",onMessage:{addListener:f=>listener=f}},storage:{session:{get:async()=>({run,monitor})}}}};
+ const ctx={document,window:{},PointerEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},MouseEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},HTMLInputElement:tree?.InputElement,Event:class{constructor(type,init){this.type=type;Object.assign(this,init);}},location:new URL(url),crypto:{randomUUID:()=>"nonce"},Date:{now:()=>now},innerWidth:1000,innerHeight:1000,getComputedStyle:()=>({visibility:"visible",opacity:"1",display:"block",pointerEvents:"auto"}),KeyboardEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},chrome:{runtime:{id:"test",onMessage:{addListener:f=>listener=f}},storage:{session:{get:async()=>({run,monitor,cycle})}}}};
  vm.runInNewContext(source("pilot-probe.js"),ctx);
  const send=(m,id="test")=>new Promise(resolve=>{if(listener(m,{id},resolve)!==true)resolve(undefined);});
  return {send,events,document,advance:ms=>{now+=ms}};
@@ -35,7 +36,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.4.3");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.0");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -447,22 +448,22 @@ test("only full inventory may enable live native sale",async()=>{
  }
 });
 
-function workerFixture({occupied=239,active=true,alreadyOpen=false,readError=false,run=null}={}){
+function workerFixture({occupied=239,active=true,alreadyOpen=false,readError=false,run=null,template=null,driver=null}={}){
  let listener,alarmListener,now=100000,tab={id:1,active:true,url:"https://echoesofmadrigal.com/play/next/",title:"Zephyron - Echoes of Madrigal"};
- const session={...(run?{run}:{})},local={},alarms=new Map(),messages=[];
+ const session={...(run?{run}:{})},local={...(template?{bolporTemplate:template}:{})},alarms=new Map(),messages=[];
  const store=obj=>({get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).map(k=>[k,structuredClone(obj[k])])),set:async data=>Object.assign(obj,structuredClone(data)),remove:async k=>delete obj[k],setAccessLevel:async()=>{}});
  const chrome={runtime:{id:"test",getURL:x=>"ext:"+x,onMessage:{addListener:f=>listener=f},onStartup:{addListener:()=>{}},onInstalled:{addListener:()=>{}}},storage:{session:store(session),local:store(local)},
-  tabs:{get:async()=>({...tab}),sendMessage:async(id,m)=>{messages.push(m.type);const slots={occupied,capacity:240,locked:40};
+  tabs:{get:async()=>({...tab}),sendMessage:async(id,m)=>{messages.push(m.type);if(driver&&["cycleProbe","cycleAction","probe"].includes(m.type))return driver(m,session);const slots={occupied,capacity:240,locked:40};
     if(m.type==="monitorProbe")return {ok:true,canvas:true,nonce:"page"};
     if(m.type==="monitorOpen")return alreadyOpen?{ok:true,opened:false,slots}:{ok:true,opened:true};
     if(m.type==="monitorRead")return readError?{ok:false,error:"Unreadable"}:{ok:true,slots};
     if(m.type==="monitorClose")return {ok:true,slots};if(m.type==="monitorVerifyClosed")return {ok:true};return {ok:false,error:"Unexpected action"};
-  },onRemoved:{addListener:()=>{}},onUpdated:{addListener:()=>{}}},
+  },captureVisibleTab:async()=> "data:image/png;base64,AA==",onRemoved:{addListener:()=>{}},onUpdated:{addListener:()=>{}}},
   alarms:{create:async(name,spec)=>alarms.set(name,spec.when),clear:async name=>alarms.delete(name),onAlarm:{addListener:f=>alarmListener=f}}};
- const ctx={chrome,allowed:u=>u===tab.url,validate:rows=>rows,firstDeadlines:()=>[],dueIndices:()=>[],Date:{now:()=>now},crypto:{randomUUID:()=>"worker-monitor"},setTimeout:(f,ms)=>setTimeout(f,ms<2000?0:ms),clearTimeout};
- vm.runInNewContext(source("worker.js").replace(/^import .*?;\n/,""),ctx);
+ const ctx={chrome,allowed:u=>u===tab.url,validate:rows=>rows,firstDeadlines:()=>[now+300000],dueIndices:()=>[],Date:{now:()=>now},crypto:{randomUUID:()=>"worker-monitor"},decideCycle,phaseLimit,frameSize:()=>({width:100,height:100}),findTemplate:()=>({ok:true,x:.5,y:.5}),fetch:async()=>({blob:async()=>({})}),createImageBitmap:async()=>({width:100,height:100,close:()=>{}}),OffscreenCanvas:class{getContext(){return {drawImage(){},getImageData(){return {};}}}},setTimeout:(f,ms)=>setTimeout(()=>{if(driver&&ms<2000)now+=ms;f();},ms<2000?0:ms),clearTimeout};
+ vm.runInNewContext(source("worker.js").replace(/^import .*?;\n/gm,""),ctx);
  const send=m=>new Promise(resolve=>listener(m,{id:"test",url:"ext:popup.html"},resolve));
- return {send,session,local,alarms,messages,tab,setActive:v=>tab.active=v,advance:ms=>{now+=ms}};
+ return {send,session,local,alarms,messages,tab,cycleTick:()=>ctx.cycleTick(),setActive:v=>tab.active=v,advance:ms=>{now+=ms}};
 }
 const monitorStart={type:"monitorStart",confirmed:true,minutes:20,tabId:1};
 test("worker schedules first inventory check exactly 20 minutes after start",async()=>{
@@ -517,4 +518,106 @@ test("inventory that fills between read and close is left open",async()=>{
  assert.equal((await f.send(monitorMessage("monitorRead"))).slots.occupied,239);
  tree.slots.text="240 / 240 slots (40 locked)";
  const result=await f.send(monitorMessage("monitorClose"));assert.equal(result.full,true);assert.equal(result.slots.occupied,240);assert.equal(f.events.length,2);
+});
+
+test("integrated cycle start requires explicit consent and saved Bolpor calibration",async()=>{
+ const a=workerFixture({template:{saved:true}});assert.equal((await a.send({...monitorStart,autoCycle:true})).ok,false);
+ const b=workerFixture();assert.equal((await b.send({...monitorStart,autoCycle:true,cycleConsent:true})).ok,false);
+});
+test("full check arms integrated cycle, partial does not",async()=>{
+ for(const n of [239,240]){
+  const f=workerFixture({occupied:n,template:{saved:true}});
+  assert.equal((await f.send({...monitorStart,autoCycle:true,cycleConsent:true})).ok,true);
+  assert.equal((await f.send({type:"monitorNow"})).ok,true);
+  assert.equal(!!f.session.cycle,n===240);
+  if(n===240){assert.equal(f.session.cycle.phase,"full");assert.equal(f.alarms.has("flyff-cycle"),true);}
+  assert.deepEqual(f.messages.slice(0,3),["monitorProbe","monitorOpen","monitorRead"]);
+ }
+});
+test("cycle driver follows verified full-inventory round trip in order",()=>{
+ const full={occupied:240,capacity:240,locked:40,penya:100},partial={occupied:40,capacity:240,locked:40,penya:200};
+ const cases=[
+ ["full",{slots:full},"closeFullInventory","huntOpen"],["huntOpen",{ready:true},"openHuntBefore","huntStop"],
+ ["huntStop",{canStopHunt:true},"stopHunt","huntClose"],["huntClose",{huntStatus:"stopped",canCloseHunt:true},"closeHuntBefore","teleportOpen"],
+ ["teleportOpen",{ready:true},"openTeleport","teleportSelect"],["teleportSelect",{canSelect:true},"selectDarkon","teleportTravel"],
+ ["teleportTravel",{canTravel:true},"travelDarkon","townMap"],["townMap",{ready:true},"openTownMap","townSearch"],
+ ["townSearch",{canSearch:true},"searchBolpor","townRoute"],["townRoute",{canRoute:true,distance:70},"routeBolpor","townArrive"],
+ ["townArrive",{nearby:true,flag:"no flag"},null,"townClose"],["townClose",{nearby:true,flag:"no flag",canCloseMap:true},"closeTownMap","npc"],
+ ["npc",{ready:true},"interactBolpor","trade"],["trade",{canTrade:true},"openTrade","sell"],
+ ["sell",{canSell:true,saleStats:full},"sellJunk","verifySale"],["verifySale",{saleReport:{status:"consistent",slotsRemoved:200,penyaGained:100}},null,"shopClose"],
+ ["shopClose",{bolporShop:true,canCloseShop:true},"closeShop","inventoryClose"],["inventoryClose",{slots:partial},"closeSoldInventory","azria"],
+ ["azria",{ready:true},"returnAzria","farmMap"],["farmMap",{ready:true},"openFarmMap","farmSearch"],
+ ["farmSearch",{canFarmSearch:true},"searchFarm","farmRoute"],["farmRoute",{canFarmRoute:true,farmDistance:327},"routeFarm","farmArrive"],
+ ["farmArrive",{farmNearby:true},null,"farmClose"],["farmClose",{farmNearby:true,canCloseMap:true},"closeFarmMap","resumeOpen"],
+ ["resumeOpen",{ready:true},"openHuntAfter","resumeStart"],["resumeStart",{huntStatus:"stopped",canStartHunt:true},"startHunt","verifyHunt"],
+ ["verifyHunt",{huntStatus:"fighting ghost king"},null,"resumeClose"],["resumeClose",{huntStatus:"fighting ghost king",canCloseHunt:true},"closeHuntAfter","complete"]
+ ];
+ for(const [phase,probe,action,next] of cases){const d=decideCycle(phase,probe);assert.equal(d.action??null,action,phase);assert.equal(d.next,next,phase);}
+ assert.equal(decideCycle("complete",{ready:true}).done,true);
+});
+test("cycle refuses partial inventory, unverified sale, route and wrong Auto Hunt target",()=>{
+ assert.ok(decideCycle("full",{slots:{occupied:239,capacity:240}}).halt);
+ assert.ok(decideCycle("sell",{bolporShop:true,inventoryVerified:true,slots:{occupied:239,capacity:240}}).halt);
+ assert.ok(decideCycle("verifySale",{saleReport:{status:"unchanged"}}).wait);
+ assert.ok(decideCycle("townRoute",{distance:250}).halt);
+ assert.ok(decideCycle("farmRoute",{farmDistance:3000}).halt);
+ assert.ok(decideCycle("verifyHunt",{huntStatus:"running or paused"}).wait);
+ assert.ok(phaseLimit("farmArrive")>phaseLimit("sell"));
+});
+test("unrecognized close controls pause at safe verified checkpoints",()=>{
+ for(const [phase,p,next] of [["huntClose",{huntStatus:"stopped"},"teleportOpen"],["townClose",{nearby:true,flag:"no flag"},"npc"],["shopClose",{bolporShop:true},"inventoryClose"],["farmClose",{farmNearby:true},"resumeOpen"],["resumeClose",{huntStatus:"fighting ghost king"},"complete"]]){
+  const d=decideCycle(phase,p);assert.ok(d.pause);assert.equal(d.next,next);
+ }
+});
+const cycleMessage=(action,extra={})=>({type:"cycleAction",nonce:"nonce",token:"cycle1",expires:110000,action,...extra});
+test("cycle action needs persisted pending action, matching token and no repeats",async()=>{
+ const f=fixture({cycle:{token:"cycle1",pending:"openTeleport"}});
+ assert.equal((await f.send(cycleMessage("returnAzria"))).ok,false);
+ assert.equal((await f.send(cycleMessage("openTeleport",{token:"wrong"}))).ok,false);
+ assert.equal((await f.send(cycleMessage("openTeleport"))).ok,true);
+ assert.equal((await f.send(cycleMessage("openTeleport"))).ok,false);
+ assert.deepEqual(f.events,[["keydown","4","Digit4"],["keyup","4","Digit4"]]);
+});
+test("cycle refuses selling partial or changed balances even with persisted sale authorization",async()=>{
+ for(const n of [239,240]){
+  const tree=merchantTree({shop:true,inventory:true,saleStats:true,slotText:n+" / 240 slots (40 locked)"});
+  const f=fixture({cycle:{token:"cycle1",pending:"sellJunk"},tree});
+  const r=await f.send(cycleMessage("sellJunk",{baseline:{occupied:n,capacity:240,locked:40,penya:0}}));
+  assert.equal(r.ok,false);assert.deepEqual(tree.clicks,[]);
+ }
+});
+test("cycle sale uses single native action with full matching balances and verifies changed totals",async()=>{
+ const tree=merchantTree({shop:true,inventory:true,saleStats:true});
+ const f=fixture({cycle:{token:"cycle1",pending:"sellJunk"},tree});
+ const p=await f.send({type:"cycleProbe",nonce:"nonce",token:"cycle1",expires:110000});
+ assert.equal(p.probe.canSell,true);
+ assert.equal((await f.send(cycleMessage("sellJunk",{baseline:p.probe.saleStats}))).ok,true);
+ assert.equal((await f.send(cycleMessage("sellJunk",{baseline:p.probe.saleStats}))).ok,false);
+ assert.deepEqual(tree.clicks,["Sell junk"]);
+ tree.slots.text="33 / 240 slots (40 locked)";tree.shopMoney.text=tree.invMoney.text="259,509,433 Penya";
+ const r=await f.send({type:"cycleProbe",nonce:"nonce",token:"cycle1",expires:110000});assert.equal(r.probe.saleReport.status,"consistent");
+});
+
+test("worker integrates all phases, records actions before sending and restores monitor/buffs after verified sale",async()=>{
+ const full={occupied:240,capacity:240,locked:40,penya:100},partial={occupied:40,capacity:240,locked:40,penya:200};
+ const sale={status:"consistent",before:full,after:partial,slotsRemoved:200,penyaGained:100};
+ const probes={
+ full:{slots:full},huntOpen:{ready:true},huntStop:{canStopHunt:true},huntClose:{huntStatus:"stopped",canCloseHunt:true},teleportOpen:{ready:true},teleportSelect:{canSelect:true},teleportTravel:{canTravel:true},
+ townMap:{ready:true},townSearch:{canSearch:true},townRoute:{canRoute:true,distance:70},townArrive:{nearby:true,flag:"no flag"},townClose:{nearby:true,flag:"no flag",canCloseMap:true},npc:{ready:true,viewport:{width:100,height:100}},
+ trade:{canTrade:true},sell:{canSell:true,saleStats:full},verifySale:{saleReport:sale},shopClose:{bolporShop:true,canCloseShop:true},inventoryClose:{slots:partial},azria:{ready:true},
+ farmMap:{ready:true},farmSearch:{canFarmSearch:true},farmRoute:{canFarmRoute:true,farmDistance:327},farmArrive:{farmNearby:true},farmClose:{farmNearby:true,canCloseMap:true},resumeOpen:{ready:true},resumeStart:{huntStatus:"stopped",canStartHunt:true},verifyHunt:{huntStatus:"fighting ghost king"},resumeClose:{huntStatus:"fighting ghost king",canCloseHunt:true},complete:{ready:true}
+ };
+ const actions=[];
+ const f=workerFixture({occupied:240,template:{saved:true},run:{tabId:1,nonce:"buff-page",rows:[{enabled:true,key:"1"}]},driver:(m,s)=>{
+  if(m.type==="probe")return {nonce:"buff-page"};
+  if(m.type==="cycleProbe")return {ok:true,probe:probes[s.cycle.phase]};
+  assert.equal(s.cycle.pending,m.action);
+  assert.ok(!actions.includes(m.action));actions.push(m.action);return {ok:true};
+ }});
+ assert.equal((await f.send({...monitorStart,autoCycle:true,cycleConsent:true})).ok,true);
+ await f.send({type:"monitorNow"});
+ for(let i=0;i<10&&f.session.cycle;i++)await f.cycleTick();
+ assert.equal(f.session.cycle,undefined);assert.match(f.session.cycleResult.status,/Cycle complete/);
+ assert.equal(f.session.monitor.autoCycle,true);assert.equal(f.session.run.nonce,"buff-page");
+ assert.equal(actions.filter(a=>a==="sellJunk").length,1);assert.ok(actions.indexOf("sellJunk")<actions.indexOf("returnAzria")&&actions.indexOf("returnAzria")<actions.indexOf("startHunt"));
 });
