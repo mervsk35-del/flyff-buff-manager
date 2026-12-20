@@ -2,7 +2,7 @@ import {defaults,allowed,validate} from "./core.mjs";
 import {frameSize,makeTemplate,findTemplate} from "./recognition.mjs";
 const $=id=>document.getElementById(id);
 const rows=$("rows");
-let activeTab, controls=[],pending=false,pilotPending=false,pilotNonce=null,pilotPermissions={},npcCapture=null,npcMode="manual",npcPoints=[],npcTemplate=null;
+let activeTab, controls=[],pending=false,pilotPending=false,pilotNonce=null,pilotPermissions={},npcCapture=null,npcMode="manual",npcPoints=[],npcTemplate=null,monitorPending=false;
 function element(tag,props={}) {return Object.assign(document.createElement(tag),props);}
 function paint(data) {
   rows.replaceChildren(); controls=[];
@@ -23,11 +23,19 @@ function paint(data) {
 function read() {return controls.map(c=>({enabled:c.enabled.checked,name:c.name.value,key:c.key.value,minutes:c.minutes.valueAsNumber,seconds:c.seconds.valueAsNumber,delay:c.delay.valueAsNumber}));}
 function msg(text,error=false){$("message").textContent=text;$("message").classList.toggle("error",error);}
 async function refresh(){
-  const {run,history=[]}=await chrome.storage.session.get(["run","history"]);
+  const {run,history=[],monitor,monitorResult}=await chrome.storage.session.get(["run","history","monitor","monitorResult"]);
+  $("monitorStart").disabled=!!monitor||pending||pilotPending||monitorPending||!$("monitorConfirmed").checked||!allowed(activeTab?.url);
+  $("monitorStop").disabled=!monitor||monitorPending;
+  $("monitorNow").disabled=!monitor||monitorPending||pending||pilotPending||monitor.tabId!==activeTab?.id;
+  $("monitorMinutes").disabled=!!monitor||monitorPending;
+  const slots=monitorResult?.slots;
+  $("monitorStatus").textContent=(monitor?"Next check: "+Math.ceil(Math.max(0,monitor.nextAt-Date.now())/1000)+" s. ":"")+(slots?slots.occupied+"/"+slots.capacity+" occupied; "+(slots.capacity-slots.occupied)+" free. ":"")+(monitorResult?.status||"Not started.");
+
   $("status").textContent=run?"Running":"Stopped";$("status").classList.toggle("running",!!run);
   $("target").textContent=run?"Target: "+run.title:allowed(activeTab?.url)?"Game tab selected":"Open the Echoes of Madrigal play page, then click this extension.";
   $("start").disabled=!!run||pending||pilotPending||!allowed(activeTab?.url);
-  $("inspect").disabled=!!run||pending||pilotPending||!allowed(activeTab?.url);
+  $("inspect").disabled=!!monitor||!!run||pending||pilotPending||monitorPending||!allowed(activeTab?.url);
+  if(monitor)pilotNonce=null;
   $("menu").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.ready||!allowed(activeTab?.url);
   $("selectTown").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.canSelect||!allowed(activeTab?.url);
   $("travelTown").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.canTravel||!allowed(activeTab?.url);
@@ -46,6 +54,16 @@ async function refresh(){
   if(run)pilotNonce=null;$("stop").disabled=!run||pending;$("save").disabled=!!run||pending;$("immediate").disabled=!!run||pending;
   controls.forEach((c,i)=>{for(const k of ["enabled","name","key","minutes","seconds","delay"])c[k].disabled=!!run||pending;const d=run?.deadlines[i];c.countdown.textContent=d==null?"":("Next: "+Math.ceil(Math.max(0,d-Date.now())/1000)+" s (estimate)");});
   $("history").textContent=history.slice(-8).map(x=>new Date(x.at).toLocaleTimeString()+"  "+x.msg).join("\n")||"No activity yet.";
+}
+async function monitorAction(type){
+  if(monitorPending||pending||pilotPending)return;
+  monitorPending=true;pilotNonce=null;
+  try{
+    await refresh();
+    const r=await chrome.runtime.sendMessage({type,tabId:activeTab?.id,minutes:Number($("monitorMinutes").value),confirmed:$("monitorConfirmed").checked});
+    if(!r?.ok)throw Error(r?.error||"Inventory monitor unavailable.");
+  }catch(e){msg(e.message,true);}
+  finally{monitorPending=false;await refresh();}
 }
 async function action(type) {
   if(pending||pilotPending)return;pending=true;pilotNonce=null;
@@ -182,6 +200,10 @@ async function pilotAction(type){
   $("forgetNpc").onclick=async()=>{await chrome.storage.local.remove("bolporTemplate");npcTemplate=null;await refresh();};
   $("npcImage").onclick=clickNpc;
   $("cancelNpc").onclick=()=>{clearNpc("Preview discarded. Inspect before capturing again.");refresh();};
+  $("monitorConfirmed").onchange=()=>refresh();
+  $("monitorStart").onclick=()=>monitorAction("monitorStart");
+  $("monitorStop").onclick=()=>monitorAction("monitorStop");
+  $("monitorNow").onclick=()=>monitorAction("monitorNow");
   $("huntConfirmed").onchange=()=>refresh();
   $("openHunt").onclick=()=>pilotAction("pilotOpenHunt");
   $("startHunt").onclick=()=>pilotAction("pilotStartHunt");
@@ -189,7 +211,7 @@ async function pilotAction(type){
   $("searchFarm").onclick=()=>pilotAction("pilotSearchFarm");
   $("routeFarm").onclick=()=>pilotAction("pilotRouteFarm");
   [activeTab]=await chrome.tabs.query({active:true,currentWindow:true});
-  const {settings,bolporTemplate}=await chrome.storage.local.get(["settings","bolporTemplate"]);npcTemplate=bolporTemplate||null;
+  const {settings,bolporTemplate,monitorMinutes}=await chrome.storage.local.get(["settings","bolporTemplate","monitorMinutes"]);npcTemplate=bolporTemplate||null; $("monitorMinutes").value=String(monitorMinutes??20);
   const {run}=await chrome.storage.session.get("run");
   paint(run?.rows||settings?.rows||defaults);$("immediate").checked=settings?.immediate??true;
   $("start").onclick=()=>action("start");$("stop").onclick=()=>action("stop");$("save").onclick=()=>action("save");
