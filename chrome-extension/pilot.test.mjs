@@ -36,7 +36,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.1");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.2");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -151,7 +151,7 @@ test("map distance within five metres reports nearby, not confirmed arrival",asy
 });
 
 const tradeAction={...menu,type:"pilotTradeBolpor",autoSellOff:true};
-function merchantTree({merchant="Bolpor",duplicate=false,shop=false,inventory=false,occluded=false,missingGoodbye=false,extraTrade=false,otherFocus=false,saleStats=false,invName="Zephyron",shopBalance="147,509,256 Penya",invBalance="147,509,256 Penya",slotText="240 / 240 slots (40 locked)",duplicateSell=false,walletLabel="Your Penya",ambiguousWallet=false,includePrices=true,inventoryOnly=false}={}){
+function merchantTree({merchant="Bolpor",duplicate=false,shop=false,inventory=false,occluded=false,missingGoodbye=false,extraTrade=false,otherFocus=false,saleStats=false,invName="Zephyron",shopBalance="147,509,256 Penya",invBalance="147,509,256 Penya",slotText="240 / 240 slots (40 locked)",duplicateSell=false,walletLabel="Your Penya",ambiguousWallet=false,includePrices=true,inventoryOnly=false,inventoryClose="×",duplicateInventoryClose=false}={}){
  let counter=0,clicks=[],all=[];
  function node(tag,text="",children=[]){
   const x=10+counter++*15;
@@ -171,7 +171,7 @@ function merchantTree({merchant="Bolpor",duplicate=false,shop=false,inventory=fa
  const dialog=node("div","",[title,name,node("div","Dialogue"),trade,node("button","Introduction"),...(missingGoodbye?[]:[node("button","Goodbye")]),...(duplicate?[node("button","Trade")]:[])]);
  const shopMoney=node("span",shopBalance),invMoney=node("span",invBalance),slots=node("span",slotText);
  const shopPanel=node("div","",[node("h2","Shop"),node("span",merchant),node("button","Buy"),node("button","Buyback"),node("button","Quick sell"),...(saleStats?[node("div","",[node("span",walletLabel),shopMoney,...(ambiguousWallet?[node("span","123 Penya")]:[])]),...(includePrices?[node("div","",[node("span","40 Penya"),node("span","70 Penya"),node("span","140 Penya")])]:[])]:[])]);
- const inventoryPanel=node("div","",[node("h2","Inventory"),node("button","Sort"),node("button","Lock"),node("button","Junk"),node("button","Sell junk"),...(duplicateSell?[node("button","Sell junk")]:[]),...(saleStats?[node("h2",invName),invMoney,slots]:[])]);
+ const inventoryPanel=node("div","",[node("h2","Inventory"),...(inventoryClose?[node("button",inventoryClose)]:[]),...(duplicateInventoryClose?[node("button","Close")]:[]),node("button","Sort"),node("button","Lock"),node("button","Junk"),node("button","Sell junk"),...(duplicateSell?[node("button","Sell junk")]:[]),...(saleStats?[node("h2",invName),invMoney,slots]:[])]);
  const body=node("body","",[...(inventoryOnly?[]:[shop?shopPanel:dialog]),...(inventory?[inventoryPanel]:[]),...(extraTrade?[node("button","Trade")]:[])]);
  return {title,name,trade,clicks,shopMoney,invMoney,slots,document:{body,documentElement:{},activeElement:{matches:()=>otherFocus},querySelectorAll:()=>body.querySelectorAll(),elementFromPoint:(x,y)=>occluded?body:all.find(n=>{const r=n.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})}};
 }
@@ -507,7 +507,7 @@ test("monitor closes only the inventory it opened and verifies closed state",asy
  Object.assign(f.document,tree.document);
  assert.equal((await f.send(monitorMessage("monitorRead"))).slots.occupied,239);
  assert.equal((await f.send(monitorMessage("monitorClose"))).ok,true);
- assert.deepEqual(f.events,[["keydown","7","Digit7"],["keyup","7","Digit7"],["keydown","7","Digit7"],["keyup","7","Digit7"]]);
+ assert.deepEqual(f.events,[["keydown","7","Digit7"],["keyup","7","Digit7"]]);assert.deepEqual(tree.clicks,["×"]);
  assert.equal((await f.send(monitorMessage("monitorVerifyClosed"))).ok,false);
  Object.assign(f.document,original);assert.equal((await f.send(monitorMessage("monitorVerifyClosed"))).ok,true);
 });
@@ -537,7 +537,7 @@ test("full check arms integrated cycle, partial does not",async()=>{
 test("cycle driver follows verified full-inventory round trip in order",()=>{
  const full={occupied:240,capacity:240,locked:40,penya:100},partial={occupied:40,capacity:240,locked:40,penya:200};
  const cases=[
- ["full",{slots:full},"closeFullInventory","huntOpen"],["huntOpen",{ready:true},"openHuntBefore","huntStop"],
+ ["full",{slots:full,canCloseInventory:true},"closeFullInventory","huntOpen"],["huntOpen",{ready:true},"openHuntBefore","huntStop"],
  ["huntStop",{canStopHunt:true},"stopHunt","huntClose"],["huntClose",{huntStatus:"stopped",canCloseHunt:true},"closeHuntBefore","teleportOpen"],
  ["teleportOpen",{ready:true},"openTeleport","teleportSelect"],["teleportSelect",{canSelect:true},"selectDarkon","teleportTravel"],
  ["teleportTravel",{canTravel:true},"travelDarkon","townMap"],["townMap",{ready:true},"openTownMap","townSearch"],
@@ -545,7 +545,7 @@ test("cycle driver follows verified full-inventory round trip in order",()=>{
  ["townArrive",{nearby:true,flag:"no flag"},null,"townClose"],["townClose",{nearby:true,flag:"no flag",canCloseMap:true},"closeTownMap","npc"],
  ["npc",{ready:true},"interactBolpor","trade"],["trade",{canTrade:true},"openTrade","sell"],
  ["sell",{canSell:true,saleStats:full},"sellJunk","verifySale"],["verifySale",{saleReport:{status:"consistent",slotsRemoved:200,penyaGained:100}},null,"shopClose"],
- ["shopClose",{bolporShop:true,canCloseShop:true},"closeShop","inventoryClose"],["inventoryClose",{slots:partial},"closeSoldInventory","azria"],
+ ["shopClose",{bolporShop:true,canCloseShop:true},"closeShop","inventoryClose"],["inventoryClose",{slots:partial,canCloseInventory:true},"closeSoldInventory","azria"],
  ["azria",{ready:true},"returnAzria","farmMap"],["farmMap",{ready:true},"openFarmMap","farmSearch"],
  ["farmSearch",{canFarmSearch:true},"searchFarm","farmRoute"],["farmRoute",{canFarmRoute:true,farmDistance:327},"routeFarm","farmArrive"],
  ["farmArrive",{farmNearby:true},null,"farmClose"],["farmClose",{farmNearby:true,canCloseMap:true},"closeFarmMap","resumeOpen"],
@@ -602,9 +602,9 @@ test("worker integrates all phases, records actions before sending and restores 
  const full={occupied:240,capacity:240,locked:40,penya:100},partial={occupied:40,capacity:240,locked:40,penya:200};
  const sale={status:"consistent",before:full,after:partial,slotsRemoved:200,penyaGained:100};
  const probes={
- full:{slots:full},huntOpen:{ready:true},huntStop:{canStopHunt:true},huntClose:{huntStatus:"stopped",canCloseHunt:true},teleportOpen:{ready:true},teleportSelect:{canSelect:true},teleportTravel:{canTravel:true},
+ full:{slots:full,canCloseInventory:true},huntOpen:{ready:true},huntStop:{canStopHunt:true},huntClose:{huntStatus:"stopped",canCloseHunt:true},teleportOpen:{ready:true},teleportSelect:{canSelect:true},teleportTravel:{canTravel:true},
  townMap:{ready:true},townSearch:{canSearch:true},townRoute:{canRoute:true,distance:70},townArrive:{nearby:true,flag:"no flag"},townClose:{nearby:true,flag:"no flag",canCloseMap:true},npc:{ready:true,viewport:{width:100,height:100}},
- trade:{canTrade:true},sell:{canSell:true,saleStats:full},verifySale:{saleReport:sale},shopClose:{bolporShop:true,canCloseShop:true},inventoryClose:{slots:partial},azria:{ready:true},
+ trade:{canTrade:true},sell:{canSell:true,saleStats:full},verifySale:{saleReport:sale},shopClose:{bolporShop:true,canCloseShop:true},inventoryClose:{slots:partial,canCloseInventory:true},azria:{ready:true},
  farmMap:{ready:true},farmSearch:{canFarmSearch:true},farmRoute:{canFarmRoute:true,farmDistance:327},farmArrive:{farmNearby:true},farmClose:{farmNearby:true,canCloseMap:true},resumeOpen:{ready:true},resumeStart:{huntStatus:"stopped",canStartHunt:true},verifyHunt:{huntStatus:"fighting ghost king"},resumeClose:{huntStatus:"fighting ghost king",canCloseHunt:true},complete:{ready:true}
  };
  const actions=[];
@@ -639,4 +639,26 @@ test("visible inventory controls with unreadable totals block any key toggle",as
  const f=inventoryFixture("unreadable");
  assert.equal((await f.send(monitorMessage("monitorOpen"))).ok,false);
  assert.deepEqual(f.events,[]);
+});
+
+test("monitor uses one native Close button and no second key 7; ambiguous or missing close stops",async()=>{
+ for(const opts of [{inventoryClose:""},{duplicateInventoryClose:true}]){
+  const f=fixture({monitor});await f.send(monitorMessage("monitorOpen"));
+  const tree=merchantTree({inventoryOnly:true,inventory:true,saleStats:true,slotText:"239 / 240 slots (40 locked)",...opts});
+  Object.assign(f.document,tree.document);
+  const r=await f.send(monitorMessage("monitorClose"));assert.equal(r.ok,false);assert.match(r.error,/Close button not verified/);
+  assert.equal(f.events.length,2);assert.deepEqual(tree.clicks,[]);
+ }
+});
+test("integrated cycle closes full and sold inventory using native button, never key 7",async()=>{
+ for(const [a,n] of [["closeFullInventory",240],["closeSoldInventory",35]]){
+  const tree=merchantTree({inventoryOnly:true,inventory:true,saleStats:true,slotText:n+" / 240 slots (40 locked)"});
+  const f=fixture({cycle:{token:"cycle1",pending:a},tree});
+  assert.equal((await f.send(cycleMessage(a))).ok,true);assert.deepEqual(tree.clicks,["×"]);assert.deepEqual(f.events,[]);
+ }
+});
+test("unrecognized inventory Close pauses integrated cycle at verified full or sold inventory",()=>{
+ assert.equal(decideCycle("full",{slots:{occupied:240,capacity:240}}).next,"huntOpen");
+ assert.ok(decideCycle("full",{slots:{occupied:240,capacity:240}}).pause);
+ assert.ok(decideCycle("inventoryClose",{slots:{occupied:35,capacity:240}}).pause);
 });
