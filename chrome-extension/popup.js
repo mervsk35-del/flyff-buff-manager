@@ -1,7 +1,8 @@
 import {defaults,allowed,validate} from "./core.mjs";
+import {frameSize,makeTemplate,findTemplate} from "./recognition.mjs";
 const $=id=>document.getElementById(id);
 const rows=$("rows");
-let activeTab, controls=[],pending=false,pilotPending=false,pilotNonce=null,pilotPermissions={},npcCapture=null;
+let activeTab, controls=[],pending=false,pilotPending=false,pilotNonce=null,pilotPermissions={},npcCapture=null,npcMode="manual",npcPoints=[],npcTemplate=null;
 function element(tag,props={}) {return Object.assign(document.createElement(tag),props);}
 function paint(data) {
   rows.replaceChildren(); controls=[];
@@ -36,7 +37,11 @@ async function refresh(){
   $("returnAzria").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.canReturnAzria||!$("azriaConfirmed").checked||!allowed(activeTab?.url);
   for(const [id,key] of [["searchFarm","canFarmSearch"],["routeFarm","canFarmRoute"]])$(id).disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions[key]||!$("farmConfirmed").checked||!allowed(activeTab?.url);
   for(const [id,key] of [["openHunt","canOpenHunt"],["startHunt","canStartHunt"]])$(id).disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions[key]||!$("huntConfirmed").checked||!allowed(activeTab?.url);
-  $("captureNpc").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.canCaptureNpc||!$("npcConfirmed").checked||!!npcCapture||!allowed(activeTab?.url);
+  const npcDisabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.canCaptureNpc||!$("npcConfirmed").checked||!!npcCapture||!allowed(activeTab?.url);
+  $("captureNpc").disabled=npcDisabled;$("calibrateNpc").disabled=npcDisabled;$("autoNpc").disabled=npcDisabled||!npcTemplate;
+  $("forgetNpc").disabled=!!run||pending||pilotPending||!!npcCapture||!npcTemplate;
+  $("templateStatus").textContent=npcTemplate?"Bolpor calibration saved locally.":"No Bolpor calibration yet.";
+
   if(npcCapture&&(run||Date.now()>npcCapture.deadline||!$("npcConfirmed").checked))clearNpc("Preview expired or cancelled. Capture again.");
   if(run)pilotNonce=null;$("stop").disabled=!run||pending;$("save").disabled=!!run||pending;$("immediate").disabled=!!run||pending;
   controls.forEach((c,i)=>{for(const k of ["enabled","name","key","minutes","seconds","delay"])c[k].disabled=!!run||pending;const d=run?.deadlines[i];c.countdown.textContent=d==null?"":("Next: "+Math.ceil(Math.max(0,d-Date.now())/1000)+" s (estimate)");});
@@ -54,18 +59,39 @@ async function action(type) {
   finally{pending=false;await refresh();}
 }
 function clearNpc(message=""){
-  npcCapture=null;$("npcPreview").hidden=true;$("npcImage").removeAttribute("src");if(message)$("npcSummary").textContent=message;
+  npcCapture=null;npcPoints=[];$("npcBox").hidden=true;$("npcPreview").hidden=true;$("npcImage").removeAttribute("src");if(message)$("npcSummary").textContent=message;
 }
-async function captureNpc(){
+function frameFromImage(img,c){
+  const ratio=img.naturalWidth/img.naturalHeight,expected=c.width/c.height;
+  if(!Number.isFinite(ratio)||Math.abs(ratio/expected-1)>0.02)throw Error("Capture and viewport dimensions differ.");
+  const {width,height}=frameSize(img.naturalWidth,img.naturalHeight);
+  const canvas=document.createElement("canvas");canvas.width=width;canvas.height=height;
+  const ctx=canvas.getContext("2d",{willReadFrequently:true});
+  ctx.drawImage(img,0,0,width,height);return ctx.getImageData(0,0,width,height);
+}
+async function captureNpc(mode="manual"){
   if(pending||pilotPending||!pilotNonce||npcCapture)return;
   const nonce=pilotNonce;pilotNonce=null;pilotPending=true;
   try{
     await refresh();
     const r=await chrome.runtime.sendMessage({type:"pilotCaptureNpc",tabId:activeTab?.id,nonce,npcConfirmed:$("npcConfirmed").checked});
     if(!r?.ok||!r.capture||!r.image?.startsWith("data:image/png;base64,"))throw Error(r?.error||"Capture unavailable.");
-    npcCapture=r.capture;
-    $("npcImage").src=r.image;$("npcPreview").hidden=false;
-    $("npcSummary").textContent="Select Bolpor in the preview within 20 seconds.";
+    npcMode=mode;npcPoints=[];
+    if(mode==="auto"){
+      const img=new Image();img.src=r.image;await img.decode();
+      const match=findTemplate(frameFromImage(img,r.capture),npcTemplate);
+      if(!match.ok)throw Error(match.reason+" No click sent. Adjust camera or recalibrate.");
+      if(Date.now()>r.capture.deadline)throw Error("Recognition expired. No click sent.");
+      const click=await chrome.runtime.sendMessage({type:"pilotClickNpc",tabId:activeTab?.id,captureToken:r.capture.token,x:match.x,y:match.y,npcConfirmed:$("npcConfirmed").checked});
+      if(!click?.ok)throw Error(click?.error||"NPC click unavailable.");
+      $("npcSummary").textContent="Visual match "+Math.round(match.score*100)+"% (not a probability). Sent one click. Inspect to verify Bolpor dialogue; no automatic retry.";
+      $("npcConfirmed").checked=false;
+    }else{
+      npcCapture=mode==="calibrate"?{...r.capture,deadline:Date.now()+60000}:r.capture;
+      $("npcImage").src=r.image;$("npcPreview").hidden=false;
+      $("npcPrompt").textContent=mode==="calibrate"?"Step 1: click the top-left corner of a tight box around Bolpor and his name.":"Click the centre of Bolpor in the preview within 20 seconds.";
+      $("npcSummary").textContent=mode==="calibrate"?"Calibration only — no game click will be sent.":"Select Bolpor in the preview within 20 seconds.";
+    }
   }catch(e){clearNpc("Stopped: "+e.message);}
   finally{pilotPending=false;await refresh();}
 }
@@ -76,6 +102,24 @@ async function clickNpc(e){
   const expected=c.width/c.height;
   if(!Number.isFinite(ratio)||Math.abs(ratio/expected-1)>0.02){clearNpc("Capture and viewport dimensions differ. No click sent.");return;}
   const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+  if(npcMode==="calibrate"){
+    if(Date.now()>c.deadline){clearNpc("Calibration expired.");return;}
+    npcPoints.push({x,y});
+    if(npcPoints.length===1){$("npcPrompt").textContent="Step 2: click the bottom-right corner.";return;}
+    if(npcPoints.length===2){
+      const [a,b]=npcPoints;const box=$("npcBox");
+      Object.assign(box.style,{left:Math.min(a.x,b.x)*100+"%",top:Math.min(a.y,b.y)*100+"%",width:Math.abs(a.x-b.x)*100+"%",height:Math.abs(a.y-b.y)*100+"%"});box.hidden=false;
+      $("npcPrompt").textContent="Step 3: click Bolpor’s torso inside the outlined box.";return;
+    }
+    pilotPending=true;
+    try{
+      const template=makeTemplate(frameFromImage($("npcImage"),c),npcPoints[0],npcPoints[1],npcPoints[2]);
+      await chrome.storage.local.set({bolporTemplate:template});npcTemplate=template;
+      clearNpc("Calibrated. Inspect again, then Find & interact. Keep a similar view.");
+    }catch(e){clearNpc("Calibration failed: "+e.message);}
+    finally{pilotPending=false;await refresh();}
+    return;
+  }
   clearNpc();pilotPending=true;
   try{
     await refresh();
@@ -132,7 +176,10 @@ async function pilotAction(type){
   $("azriaConfirmed").onchange=()=>refresh();
   $("returnAzria").onclick=()=>pilotAction("pilotReturnAzria");
   $("npcConfirmed").onchange=()=>refresh();
-  $("captureNpc").onclick=captureNpc;
+  $("captureNpc").onclick=()=>captureNpc("manual");
+  $("calibrateNpc").onclick=()=>captureNpc("calibrate");
+  $("autoNpc").onclick=()=>captureNpc("auto");
+  $("forgetNpc").onclick=async()=>{await chrome.storage.local.remove("bolporTemplate");npcTemplate=null;await refresh();};
   $("npcImage").onclick=clickNpc;
   $("cancelNpc").onclick=()=>{clearNpc("Preview discarded. Inspect before capturing again.");refresh();};
   $("huntConfirmed").onchange=()=>refresh();
@@ -142,7 +189,7 @@ async function pilotAction(type){
   $("searchFarm").onclick=()=>pilotAction("pilotSearchFarm");
   $("routeFarm").onclick=()=>pilotAction("pilotRouteFarm");
   [activeTab]=await chrome.tabs.query({active:true,currentWindow:true});
-  const {settings}=await chrome.storage.local.get("settings");
+  const {settings,bolporTemplate}=await chrome.storage.local.get(["settings","bolporTemplate"]);npcTemplate=bolporTemplate||null;
   const {run}=await chrome.storage.session.get("run");
   paint(run?.rows||settings?.rows||defaults);$("immediate").checked=settings?.immediate??true;
   $("start").onclick=()=>action("start");$("stop").onclick=()=>action("stop");$("save").onclick=()=>action("save");
