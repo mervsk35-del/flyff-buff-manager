@@ -1,7 +1,7 @@
 /* Zephyron-only supervised teleport and built-in map navigation. Supervised Bolpor Trade and one marked-junk sale per page. */
 (() => {
   const nonce=crypto.randomUUID();
-  let inspectedAt=0,authorized=new Set(),inspectedSale=null,saleAttempt=null;
+  let inspectedAt=0,authorized=new Set(),inspectedSale=null,saleAttempt=null,returnAttempt=false;
   const permitted=()=>location.origin==="https://echoesofmadrigal.com"&&(location.pathname==="/play/next"||location.pathname.startsWith("/play/next/"));
   const isZephyron=()=>/^Zephyron\s*[-–—]\s*Echoes of Madrigal$/i.test(document.title.trim());
   const expectedLabels=new Set(["Teleport","Towns","Darkon 2","Travel","Bolpor","Trade","Inventory","Sell junk","Shop","Auto Hunt","Stop","Start","World Map","Find me","Search","Legend","NPCs","Introduction","Goodbye","Buy","Buyback","Quick sell","Sort","Loot","Lock","Junk","Auto"]);
@@ -177,10 +177,10 @@
     const merchant=canvas?merchantControls(visibleLabels,unsafe):{trade:null,dialog:false,shop:false,inventory:false};
     const sale=canvas?saleControls(merchant,unsafe,visibleLabels):{button:null,stats:null,reason:"No game canvas"};
     const ready=canvas&&!unsafe&&!dialogOpen;
-    return {nonce,canvas,labels:visibleLabels,ready,canOpenMap:ready,canSelect:!!controls.select,canTravel:!!controls.travel,destinationVerified:controls.detailVerified,canSearch:!!nav.search,canRoute:!!nav.route,canStopRoute:!!nav.stop,map:nav.map,distance:nav.distance,flag:nav.flag,nearby:nav.nearby,canTrade:!!merchant.trade,bolporDialog:merchant.dialog,bolporShop:merchant.shop,inventoryVerified:merchant.inventory,canSell:!!sale.button,saleStats:sale.stats,saleReason:sale.reason,saleReport:saleReport(sale.stats)};
+    return {nonce,canvas,labels:visibleLabels,ready,canReturnAzria:ready&&!returnAttempt,returnAttempt,canOpenMap:ready,canSelect:!!controls.select,canTravel:!!controls.travel,destinationVerified:controls.detailVerified,canSearch:!!nav.search,canRoute:!!nav.route,canStopRoute:!!nav.stop,map:nav.map,distance:nav.distance,flag:nav.flag,nearby:nav.nearby,canTrade:!!merchant.trade,bolporDialog:merchant.dialog,bolporShop:merchant.shop,inventoryVerified:merchant.inventory,canSell:!!sale.button,saleStats:sale.stats,saleReason:sale.reason,saleReport:saleReport(sale.stats)};
   }
   chrome.runtime.onMessage.addListener((m,sender,respond)=>{
-    if(sender.id!==chrome.runtime.id||!["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk"].includes(m.type))return;
+    if(sender.id!==chrome.runtime.id||!["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk","pilotReturnAzria"].includes(m.type))return;
     (async()=>{
       if(m.type==="pilotInspect"){
         const probe=state();authorized=new Set();
@@ -194,6 +194,7 @@
         if(probe.canTrade)authorized.add("pilotTradeBolpor");
         inspectedSale=probe.canSell?probe.saleStats:null;
         if(probe.canSell)authorized.add("pilotSellJunk");
+        if(probe.canReturnAzria)authorized.add("pilotReturnAzria");
         inspectedAt=authorized.size?Date.now():0;return {ok:true,probe};
       }
       if(m.nonce!==nonce||!authorized.has(m.type)||!inspectedAt||!Number.isFinite(m.expires)||Date.now()-inspectedAt>30000||Date.now()>m.expires)throw Error("Inspect Zephyron again before the 30-second check expires.");
@@ -202,7 +203,14 @@
       if(run)throw Error("Stop buffs before testing.");
       const probe=state();
       if(Date.now()>m.expires)throw Error("Check expired.");
-      if(m.type==="pilotMenu"||m.type==="pilotMap"){
+      if(m.type==="pilotReturnAzria"){
+        if(m.azriaConfirmed!==true)throw Error("Confirm key 5 is bound to Azria and you accept any teleport cost.");
+        if(!probe.canReturnAzria||returnAttempt)throw Error("Return is not safe or was already attempted. No key sent.");
+        const target=document.querySelector("canvas");
+        if(!target||Date.now()>m.expires)throw Error("Game canvas unavailable or check expired.");
+        returnAttempt=true;
+        for(const type of ["keydown","keyup"])target.dispatchEvent(new KeyboardEvent(type,{key:"5",code:"Digit5",bubbles:true,cancelable:true}));
+      }else if(m.type==="pilotMenu"||m.type==="pilotMap"){
         if(!probe.ready)throw Error("Close game dialogs and text fields before testing.");
         const target=document.querySelector("canvas");
         const key=m.type==="pilotMap"?"m":"4",code=m.type==="pilotMap"?"KeyM":"Digit4";
@@ -236,7 +244,7 @@
         if(!target||!clickable(target)||Date.now()>m.expires)throw Error("Control not verified. No click sent.");
         target.click(); // Ordinary DOM activation, exactly once; no coordinate fallback.
       }
-      return {ok:true,probe:{...probe,ready:false,canSelect:false,canTravel:false,canOpenMap:false,canSearch:false,canRoute:false,canStopRoute:false,canTrade:false,canSell:false,saleReport:saleAttempt?{before:saleAttempt.before,status:m.type==="pilotSellJunk"?"awaiting inspection":"unverified"}:null}};
+      return {ok:true,probe:{...probe,ready:false,canReturnAzria:false,returnAttempt,canSelect:false,canTravel:false,canOpenMap:false,canSearch:false,canRoute:false,canStopRoute:false,canTrade:false,canSell:false,saleReport:saleAttempt?{before:saleAttempt.before,status:m.type==="pilotSellJunk"?"awaiting inspection":"unverified"}:null}};
     })().then(respond,e=>respond({ok:false,error:e.message}));
     return true;
   });
