@@ -90,7 +90,7 @@ chrome.runtime.onMessage.addListener((m,sender,respond)=>{
   if(sender.id!==chrome.runtime.id || sender.url!==chrome.runtime.getURL("popup.html")) return;
   (async()=>{
     if(m.type==="start") return start(m);
-    if(m.type==="pilotInspect"||m.type==="pilotMenu")return pilotAction(m);
+    if(["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel"].includes(m.type))return pilotAction(m);
     if(m.type==="stop"){await stop();return {ok:true};}
     if(m.type==="save"){validate(m.rows);await chrome.storage.local.set({settings:{rows:m.rows,immediate:!!m.immediate}});return {ok:true};}
     return {ok:false,error:"Unknown request"};
