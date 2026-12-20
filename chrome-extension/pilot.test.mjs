@@ -35,7 +35,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.4");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.5");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -202,10 +202,10 @@ test("marked junk sale requires matching live totals and explicit confirmation; 
  assert.equal(r.probe.canSell,true);assert.equal(r.probe.saleStats.occupied,195);assert.equal(r.probe.saleStats.penya,147509256);
  assert.equal((await send(sellAction)).ok,true);assert.deepEqual(tree.clicks,["Sell junk"]);
  r=await send(inspect);assert.equal(r.probe.saleReport.status,"unchanged");assert.equal(r.probe.canSell,false);assert.equal((await send(sellAction)).ok,false);
- tree.slots.text="30 / 240 slots (40 locked)";tree.shopMoney.text=tree.invMoney.text="190,000,000 Penya";
- r=await send(inspect);assert.equal(r.probe.saleReport.status,"consistent");assert.equal(r.probe.saleReport.slotsRemoved,165);assert.equal(r.probe.saleReport.penyaGained,42490744);assert.equal(r.probe.canSell,false);
+ tree.slots.text="50 / 240 slots (40 locked)";tree.shopMoney.text=tree.invMoney.text="190,000,000 Penya";
+ r=await send(inspect);assert.equal(r.probe.saleReport.status,"consistent");assert.equal(r.probe.saleReport.slotsRemoved,145);assert.equal(r.probe.saleReport.penyaGained,42490744);assert.equal(r.probe.canSell,false);
 });
-for(const opts of [{merchant:"Other NPC"},{invName:"Other character"},{shopBalance:"1 Penya"},{slotText:"unreadable"},{slotText:"220 / 240 slots (40 locked)"},{duplicateSell:true},{occluded:true}])test("sale blocked on invalid or ambiguous data: "+JSON.stringify(opts),async()=>{
+for(const opts of [{merchant:"Other NPC"},{invName:"Other character"},{shopBalance:"1 Penya"},{slotText:"unreadable"},{slotText:"241 / 240 slots (40 locked)"},{duplicateSell:true},{occluded:true}])test("sale blocked on invalid or ambiguous data: "+JSON.stringify(opts),async()=>{
  const {tree,send}=saleFixture(opts);assert.equal((await send(inspect)).probe.canSell,false);assert.equal((await send(sellAction)).ok,false);assert.deepEqual(tree.clicks,[]);
 });
 for(const opts of [{autoSellOff:false},{junkReviewed:false}])test("sale requires both acknowledgements: "+JSON.stringify(opts),async()=>{
@@ -217,6 +217,15 @@ test("changed baseline stops sale without clicking",async()=>{
 });
 test("changed locked slot count cannot be called a consistent sale",async()=>{
  const {tree,send}=saleFixture();await send(inspect);assert.equal((await send(sellAction)).ok,true);
- tree.slots.text="30 / 240 slots (41 locked)";tree.shopMoney.text=tree.invMoney.text="190,000,000 Penya";
+ tree.slots.text="50 / 240 slots (41 locked)";tree.shopMoney.text=tree.invMoney.text="190,000,000 Penya";
  assert.equal((await send(inspect)).probe.saleReport.status,"unverified");
+});
+
+test("locked items occupy slots, not a reduction in capacity",async()=>{
+ for(const [slotText,occupied] of [["195 / 240 slots (40 locked)",195],["220 / 240 slots (40 locked)",220],["240 / 240 slots (40 locked)",240]]){
+  const {send}=saleFixture({slotText});const r=await send(inspect);assert.equal(r.probe.canSell,true);assert.equal(r.probe.saleStats.occupied,occupied);assert.equal(r.probe.saleStats.capacity-r.probe.saleStats.occupied,240-occupied);
+ }
+});
+test("locked item count cannot exceed occupied slots",async()=>{
+ const {send}=saleFixture({slotText:"30 / 240 slots (40 locked)"});assert.equal((await send(inspect)).probe.canSell,false);
 });
