@@ -33,6 +33,7 @@ async function refresh(){
   for(const [id,key] of [["map","canOpenMap"],["searchBolpor","canSearch"],["routeBolpor","canRoute"],["stopRoute","canStopRoute"]])$(id).disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions[key]||!allowed(activeTab?.url);
   $("tradeBolpor").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.canTrade||!$("autoSellOff").checked||!allowed(activeTab?.url);
   $("sellJunk").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.canSell||!$("autoSellOff").checked||!$("junkReviewed").checked||!allowed(activeTab?.url);
+  $("returnAzria").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.canReturnAzria||!$("azriaConfirmed").checked||!allowed(activeTab?.url);
   if(run)pilotNonce=null;$("stop").disabled=!run||pending;$("save").disabled=!!run||pending;$("immediate").disabled=!!run||pending;
   controls.forEach((c,i)=>{for(const k of ["enabled","name","key","minutes","seconds","delay"])c[k].disabled=!!run||pending;const d=run?.deadlines[i];c.countdown.textContent=d==null?"":("Next: "+Math.ceil(Math.max(0,d-Date.now())/1000)+" s (estimate)");});
   $("history").textContent=history.slice(-8).map(x=>new Date(x.at).toLocaleTimeString()+"  "+x.msg).join("\n")||"No activity yet.";
@@ -56,16 +57,17 @@ async function pilotAction(type){
   pilotNonce=null;
   try{
     await refresh();
-    const result=await chrome.runtime.sendMessage({type,tabId:activeTab?.id,nonce,autoSellOff:$("autoSellOff").checked,junkReviewed:$("junkReviewed").checked});
+    const result=await chrome.runtime.sendMessage({type,tabId:activeTab?.id,nonce,autoSellOff:$("autoSellOff").checked,junkReviewed:$("junkReviewed").checked,azriaConfirmed:$("azriaConfirmed").checked});
     if(!result?.ok)throw Error(result?.error||"Live test unavailable.");
-    if(type==="pilotInspect"){pilotPermissions=result.probe||{};if(pilotPermissions.ready||pilotPermissions.canSelect||pilotPermissions.canTravel||pilotPermissions.canOpenMap||pilotPermissions.canSearch||pilotPermissions.canRoute||pilotPermissions.canStopRoute||pilotPermissions.canTrade||pilotPermissions.canSell)pilotNonce=result.probe.nonce;}
+    if(type==="pilotInspect"){pilotPermissions=result.probe||{};if(pilotPermissions.ready||pilotPermissions.canSelect||pilotPermissions.canTravel||pilotPermissions.canOpenMap||pilotPermissions.canSearch||pilotPermissions.canRoute||pilotPermissions.canStopRoute||pilotPermissions.canTrade||pilotPermissions.canSell||pilotPermissions.canReturnAzria)pilotNonce=result.probe.nonce;}
     const stats=result.probe?.saleStats,report=result.probe?.saleReport;
     const fmt=n=>n.toLocaleString("en-US");
     const totals=x=>fmt(x.occupied)+"/"+fmt(x.capacity)+" slots; "+fmt(x.capacity-x.occupied)+" free; "+fmt(x.locked)+" locked (game indicator); "+fmt(x.penya)+" Penya";
     $("saleSummary").textContent=report?"Sale check: "+report.status+". Before: "+totals(report.before)+(report.after?". After: "+totals(report.after)+". Slots removed: "+fmt(report.slotsRemoved)+"; Penya change: "+fmt(report.penyaGained):report.status==="unverified"?". "+result.probe.saleReason:"")+". No retry.":stats?"Current: "+totals(stats)+". "+result.probe.saleReason:result.probe?.bolporShop?result.probe.saleReason:"";
     if(type==="pilotSellJunk")$("junkReviewed").checked=false;
+    if(type==="pilotReturnAzria")$("azriaConfirmed").checked=false;
     const labels=result.probe?.labels?.join(", ")||"none";
-    const actionText={pilotMenu:"Sent key 4 once. Inspect again to check the menu.",pilotSelectTown:"Selected Darkon 2 once; inspect again to verify the details.",pilotTravel:"Clicked Travel once for verified free Darkon 2. Arrival not verified; check the game.",pilotMap:"Sent key M once. Inspect the World Map.",pilotSearchBolpor:"Entered Bolpor in map search. Inspect again.",pilotRouteBolpor:"Clicked Bolpor shop result once. Inspect the flag and observe movement.",pilotStopRoute:"Clicked the verified Bolpor route Stop once. Verify movement stopped.",pilotTradeBolpor:"Clicked Bolpor Trade once. Inspect again to verify the shop and inventory. No Sell junk click sent.",pilotSellJunk:"Clicked native Sell junk once. Inspect again to compare totals. No automatic retry.",pilotInspect:"Zephyron tab verified by title."};
+    const actionText={pilotMenu:"Sent key 4 once. Inspect again to check the menu.",pilotSelectTown:"Selected Darkon 2 once; inspect again to verify the details.",pilotTravel:"Clicked Travel once for verified free Darkon 2. Arrival not verified; check the game.",pilotMap:"Sent key M once. Inspect the World Map.",pilotSearchBolpor:"Entered Bolpor in map search. Inspect again.",pilotRouteBolpor:"Clicked Bolpor shop result once. Inspect the flag and observe movement.",pilotStopRoute:"Clicked the verified Bolpor route Stop once. Verify movement stopped.",pilotTradeBolpor:"Clicked Bolpor Trade once. Inspect again to verify the shop and inventory. No Sell junk click sent.",pilotSellJunk:"Clicked native Sell junk once. Inspect again to compare totals. No automatic retry.",pilotReturnAzria:"Sent key 5 once for Azria. Arrival not verified. Check the game; no automatic retry.",pilotInspect:"Zephyron tab verified by title."};
     $("pilotResult").textContent=actionText[type]+" "+(type==="pilotInspect"?(result.probe?.bolporShop?("Bolpor shop verified. "+(result.probe.inventoryVerified?"Inventory verified. ":"Inventory not structurally verified. ")):result.probe?.bolporDialog?(result.probe.canTrade?"Bolpor dialogue and Trade verified; confirm Auto Sell OFF to enable Trade. ":"Bolpor dialogue recognized; Trade not safe to click. "):result.probe?.map?("World Map verified. "+(result.probe.distance!=null?"Bolpor shop: "+result.probe.distance+" m. ":"")+"Flag: "+result.probe.flag+". "+(result.probe.nearby?"Bolpor nearby by map distance; verify visually. ":result.probe.canRoute?"Navigation enabled. ":result.probe.canSearch?"Search enabled. ":result.probe.canStopRoute?"Bolpor flag set; observe movement or Stop route. ":"No safe map action enabled. ")):result.probe?.canTravel?"Darkon 2 free town details verified; Travel enabled. ":result.probe?.canSelect?"Darkon 2 list entry verified; selection enabled. ":result.probe?.ready?"Ready for menu test. ":"No safe action enabled; check menu and labels. "):"")+"Visible labels: "+labels+".";
   }catch(e){$("pilotResult").textContent="Stopped: "+e.message;}
   finally{pilotPending=false;await refresh();}
@@ -84,6 +86,8 @@ async function pilotAction(type){
   $("autoSellOff").onchange=()=>refresh();
   $("junkReviewed").onchange=()=>refresh();
   $("sellJunk").onclick=()=>pilotAction("pilotSellJunk");
+  $("azriaConfirmed").onchange=()=>refresh();
+  $("returnAzria").onclick=()=>pilotAction("pilotReturnAzria");
   [activeTab]=await chrome.tabs.query({active:true,currentWindow:true});
   const {settings}=await chrome.storage.local.get("settings");
   const {run}=await chrome.storage.session.get("run");
