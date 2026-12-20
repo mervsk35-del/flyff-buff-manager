@@ -61,7 +61,7 @@ async function pilotAction(type){
     if(type==="pilotInspect"){pilotPermissions=result.probe||{};if(pilotPermissions.ready||pilotPermissions.canSelect||pilotPermissions.canTravel||pilotPermissions.canOpenMap||pilotPermissions.canSearch||pilotPermissions.canRoute||pilotPermissions.canStopRoute||pilotPermissions.canTrade||pilotPermissions.canSell)pilotNonce=result.probe.nonce;}
     const stats=result.probe?.saleStats,report=result.probe?.saleReport;
     const fmt=n=>n.toLocaleString("en-US");
-    const totals=x=>fmt(x.occupied)+"/"+fmt(x.capacity)+" slots ("+fmt(x.locked)+" locked); "+fmt(x.penya)+" Penya";
+    const totals=x=>fmt(x.occupied)+"/"+fmt(x.capacity)+" slots; "+fmt(x.capacity-x.occupied)+" free; "+fmt(x.locked)+" locked items (included in occupied); "+fmt(x.penya)+" Penya";
     $("saleSummary").textContent=report?"Sale check: "+report.status+". Before: "+totals(report.before)+(report.after?". After: "+totals(report.after)+". Slots removed: "+fmt(report.slotsRemoved)+"; Penya change: "+fmt(report.penyaGained):"")+". No retry.":stats?"Current: "+totals(stats)+". "+result.probe.saleReason:result.probe?.bolporShop?result.probe.saleReason:"";
     if(type==="pilotSellJunk")$("junkReviewed").checked=false;
     const labels=result.probe?.labels?.join(", ")||"none";
