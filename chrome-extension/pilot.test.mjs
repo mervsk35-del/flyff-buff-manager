@@ -35,7 +35,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.3");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.4");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -150,7 +150,7 @@ test("map distance within five metres reports nearby, not confirmed arrival",asy
 });
 
 const tradeAction={...menu,type:"pilotTradeBolpor",autoSellOff:true};
-function merchantTree({merchant="Bolpor",duplicate=false,shop=false,inventory=false,occluded=false,missingGoodbye=false,extraTrade=false,otherFocus=false}={}){
+function merchantTree({merchant="Bolpor",duplicate=false,shop=false,inventory=false,occluded=false,missingGoodbye=false,extraTrade=false,otherFocus=false,saleStats=false,invName="Zephyron",shopBalance="147,509,256 Penya",invBalance="147,509,256 Penya",slotText="195 / 240 slots (40 locked)",duplicateSell=false}={}){
  let counter=0,clicks=[],all=[];
  function node(tag,text="",children=[]){
   const x=10+counter++*15;
@@ -168,10 +168,11 @@ function merchantTree({merchant="Bolpor",duplicate=false,shop=false,inventory=fa
  }
  const title=node("h2",merchant),name=node("div",merchant),trade=node("button","Trade");
  const dialog=node("div","",[title,name,node("div","Dialogue"),trade,node("button","Introduction"),...(missingGoodbye?[]:[node("button","Goodbye")]),...(duplicate?[node("button","Trade")]:[])]);
- const shopPanel=node("div","",[node("h2","Shop"),node("span",merchant),node("button","Buy"),node("button","Buyback"),node("button","Quick sell")]);
- const inventoryPanel=node("div","",[node("h2","Inventory"),node("button","Sort"),node("button","Lock"),node("button","Junk"),node("button","Sell junk")]);
+ const shopMoney=node("span",shopBalance),invMoney=node("span",invBalance),slots=node("span",slotText);
+ const shopPanel=node("div","",[node("h2","Shop"),node("span",merchant),node("button","Buy"),node("button","Buyback"),node("button","Quick sell"),...(saleStats?[shopMoney]:[])]);
+ const inventoryPanel=node("div","",[node("h2","Inventory"),node("button","Sort"),node("button","Lock"),node("button","Junk"),node("button","Sell junk"),...(duplicateSell?[node("button","Sell junk")]:[]),...(saleStats?[node("h2",invName),invMoney,slots]:[])]);
  const body=node("body","",[shop?shopPanel:dialog,...(inventory?[inventoryPanel]:[]),...(extraTrade?[node("button","Trade")]:[])]);
- return {title,name,trade,clicks,document:{body,documentElement:{},activeElement:{matches:()=>otherFocus},querySelectorAll:()=>body.querySelectorAll(),elementFromPoint:(x,y)=>occluded?body:all.find(n=>{const r=n.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})}};
+ return {title,name,trade,clicks,shopMoney,invMoney,slots,document:{body,documentElement:{},activeElement:{matches:()=>otherFocus},querySelectorAll:()=>body.querySelectorAll(),elementFromPoint:(x,y)=>occluded?body:all.find(n=>{const r=n.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})}};
 }
 function tradeFixture(opts={}){const tree=merchantTree(opts);return {tree,...fixture({tree})};}
 test("only verified Bolpor Trade is clicked once after confirmation",async()=>{
@@ -191,5 +192,31 @@ test("fresh verification blocks merchant change after inspect",async()=>{
 test("shop and inventory detection is read-only; no sale is authorized",async()=>{
  const {tree,send}=tradeFixture({shop:true,inventory:true});const r=await send(inspect);
  assert.equal(r.probe.bolporShop,true);assert.equal(r.probe.inventoryVerified,true);assert.equal(r.probe.canTrade,false);assert.deepEqual(tree.clicks,[]);
- assert.equal(await send({type:"pilotSellJunk"}),undefined);
+ assert.equal((await send({type:"pilotSellJunk"})).ok,false);
+});
+
+const sellAction={...menu,type:"pilotSellJunk",autoSellOff:true,junkReviewed:true};
+function saleFixture(opts={}){return tradeFixture({shop:true,inventory:true,saleStats:true,...opts});}
+test("marked junk sale requires matching live totals and explicit confirmation; one click only",async()=>{
+ const {tree,send}=saleFixture();let r=await send(inspect);
+ assert.equal(r.probe.canSell,true);assert.equal(r.probe.saleStats.occupied,195);assert.equal(r.probe.saleStats.penya,147509256);
+ assert.equal((await send(sellAction)).ok,true);assert.deepEqual(tree.clicks,["Sell junk"]);
+ r=await send(inspect);assert.equal(r.probe.saleReport.status,"unchanged");assert.equal(r.probe.canSell,false);assert.equal((await send(sellAction)).ok,false);
+ tree.slots.text="30 / 240 slots (40 locked)";tree.shopMoney.text=tree.invMoney.text="190,000,000 Penya";
+ r=await send(inspect);assert.equal(r.probe.saleReport.status,"consistent");assert.equal(r.probe.saleReport.slotsRemoved,165);assert.equal(r.probe.saleReport.penyaGained,42490744);assert.equal(r.probe.canSell,false);
+});
+for(const opts of [{merchant:"Other NPC"},{invName:"Other character"},{shopBalance:"1 Penya"},{slotText:"unreadable"},{slotText:"220 / 240 slots (40 locked)"},{duplicateSell:true},{occluded:true}])test("sale blocked on invalid or ambiguous data: "+JSON.stringify(opts),async()=>{
+ const {tree,send}=saleFixture(opts);assert.equal((await send(inspect)).probe.canSell,false);assert.equal((await send(sellAction)).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+for(const opts of [{autoSellOff:false},{junkReviewed:false}])test("sale requires both acknowledgements: "+JSON.stringify(opts),async()=>{
+ const {tree,send}=saleFixture();await send(inspect);assert.equal((await send({...sellAction,...opts})).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+test("changed baseline stops sale without clicking",async()=>{
+ const {tree,send}=saleFixture();assert.equal((await send(inspect)).probe.canSell,true);
+ tree.slots.text="194 / 240 slots (40 locked)";assert.equal((await send(sellAction)).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+test("changed locked slot count cannot be called a consistent sale",async()=>{
+ const {tree,send}=saleFixture();await send(inspect);assert.equal((await send(sellAction)).ok,true);
+ tree.slots.text="30 / 240 slots (41 locked)";tree.shopMoney.text=tree.invMoney.text="190,000,000 Penya";
+ assert.equal((await send(inspect)).probe.saleReport.status,"unverified");
 });
