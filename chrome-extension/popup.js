@@ -23,8 +23,15 @@ function paint(data) {
 function read() {return controls.map(c=>({enabled:c.enabled.checked,name:c.name.value,key:c.key.value,minutes:c.minutes.valueAsNumber,seconds:c.seconds.valueAsNumber,delay:c.delay.valueAsNumber}));}
 function msg(text,error=false){$("message").textContent=text;$("message").classList.toggle("error",error);}
 async function refresh(){
-  const {run,history=[],monitor,monitorResult}=await chrome.storage.session.get(["run","history","monitor","monitorResult"]);
-  $("monitorStart").disabled=!!monitor||pending||pilotPending||monitorPending||!$("monitorConfirmed").checked||!allowed(activeTab?.url);
+  const {run,history=[],monitor,monitorResult,cycle,cycleResult}=await chrome.storage.session.get(["run","history","monitor","monitorResult","cycle","cycleResult"]);
+  $("monitorStart").disabled=!!monitor||!!cycle||pending||pilotPending||monitorPending||!$("monitorConfirmed").checked||($("autoCycle").checked&&!$("cycleConsent").checked)||!allowed(activeTab?.url);
+  if(monitor||cycle){$("autoCycle").checked=!!cycle||!!monitor?.autoCycle;$("cycleConsent").checked=$("autoCycle").checked;}
+  $("autoCycle").disabled=!!monitor||!!cycle||monitorPending;
+  $("cycleConsent").disabled=!!monitor||!!cycle||monitorPending;
+  $("cycleResume").disabled=!cycle?.paused||monitorPending||cycle.tabId!==activeTab?.id;
+  $("cycleStop").disabled=!cycle||monitorPending;
+  $("cycleStatus").textContent=(cycleResult?.status||"Not started.")+(cycleResult?.sale?(" Sold "+cycleResult.sale.slotsRemoved+" slots; Penya gained: "+cycleResult.sale.penyaGained.toLocaleString("en-US")+"."):"");
+  if(cycle)pilotNonce=null;
   $("monitorStop").disabled=!monitor||monitorPending;
   $("monitorNow").disabled=!monitor||monitorPending||pending||pilotPending||monitor.tabId!==activeTab?.id;
   $("monitorMinutes").disabled=!!monitor||monitorPending;
@@ -33,8 +40,8 @@ async function refresh(){
 
   $("status").textContent=run?"Running":"Stopped";$("status").classList.toggle("running",!!run);
   $("target").textContent=run?"Target: "+run.title:allowed(activeTab?.url)?"Game tab selected":"Open the Echoes of Madrigal play page, then click this extension.";
-  $("start").disabled=!!run||pending||pilotPending||!allowed(activeTab?.url);
-  $("inspect").disabled=!!monitor||!!run||pending||pilotPending||monitorPending||!allowed(activeTab?.url);
+  $("start").disabled=!!run||!!cycle||pending||pilotPending||!allowed(activeTab?.url);
+  $("inspect").disabled=!!cycle||!!monitor||!!run||pending||pilotPending||monitorPending||!allowed(activeTab?.url);
   if(monitor)pilotNonce=null;
   $("menu").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.ready||!allowed(activeTab?.url);
   $("selectTown").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.canSelect||!allowed(activeTab?.url);
@@ -60,7 +67,7 @@ async function monitorAction(type){
   monitorPending=true;pilotNonce=null;
   try{
     await refresh();
-    const r=await chrome.runtime.sendMessage({type,tabId:activeTab?.id,minutes:Number($("monitorMinutes").value),confirmed:$("monitorConfirmed").checked});
+    const r=await chrome.runtime.sendMessage({type,tabId:activeTab?.id,minutes:Number($("monitorMinutes").value),confirmed:$("monitorConfirmed").checked,autoCycle:$("autoCycle").checked,cycleConsent:$("cycleConsent").checked});
     if(!r?.ok)throw Error(r?.error||"Inventory monitor unavailable.");
   }catch(e){msg(e.message,true);}
   finally{monitorPending=false;await refresh();}
@@ -200,6 +207,10 @@ async function pilotAction(type){
   $("forgetNpc").onclick=async()=>{await chrome.storage.local.remove("bolporTemplate");npcTemplate=null;await refresh();};
   $("npcImage").onclick=clickNpc;
   $("cancelNpc").onclick=()=>{clearNpc("Preview discarded. Inspect before capturing again.");refresh();};
+  $("autoCycle").onchange=()=>refresh();
+  $("cycleConsent").onchange=()=>refresh();
+  $("cycleResume").onclick=()=>monitorAction("cycleResume");
+  $("cycleStop").onclick=()=>monitorAction("cycleStop");
   $("monitorConfirmed").onchange=()=>refresh();
   $("monitorStart").onclick=()=>monitorAction("monitorStart");
   $("monitorStop").onclick=()=>monitorAction("monitorStop");
