@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flyff Buff Manager</title>
 <link rel="stylesheet" href="popup.css"></head><body>
-<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.3.7</p></div><span id="status">Stopped</span></header>
+<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.3.8</p></div><span id="status">Stopped</span></header>
 <p class="notice" id="target">Open the Echoes of Madrigal play page.</p>
 <div class="head"><span>On</span><span>Buff</span><span>Key</span><span>Min</span><span>Sec</span><span>Delay</span></div>
 <div id="rows"></div>
@@ -20,6 +20,8 @@
 <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="junkReviewed"> I reviewed all junk marks and approve selling all marked junk.</label>
 <div class="actions" style="margin-top:8px"><button class="danger" id="sellJunk" disabled>Sell marked junk once</button></div>
 <p id="saleSummary" role="status" aria-live="polite"></p>
+<label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="azriaConfirmed"> Key 5 is assigned to Azria; I accept any teleport cost.</label>
+<div class="actions" style="margin-top:8px"><button class="secondary" id="returnAzria" disabled>Return to Azria (5)</button></div>
 <p id="pilotResult" role="status" aria-live="polite">No live check yet.</p></div>
 <h2>Activity</h2><div id="history" role="log"></div>
 <p class="fine">Delivery is not proof of activation. Chrome may delay alarms or suspend minimized tabs. Stop before typing in game chat. Use only where automation is permitted.</p>
