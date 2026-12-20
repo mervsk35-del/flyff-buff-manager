@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flyff Buff Manager</title>
 <link rel="stylesheet" href="popup.css"></head><body>
-<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.3.9</p></div><span id="status">Stopped</span></header>
+<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.4.0</p></div><span id="status">Stopped</span></header>
 <p class="notice" id="target">Open the Echoes of Madrigal play page.</p>
 <div class="head"><span>On</span><span>Buff</span><span>Key</span><span>Min</span><span>Sec</span><span>Delay</span></div>
 <div id="rows"></div>
@@ -23,10 +23,15 @@
 <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="azriaConfirmed"> Key 5 is assigned to Azria; I accept any teleport cost.</label>
 <div class="actions" style="margin-top:8px"><button class="secondary" id="returnAzria" disabled>Return to Azria (5)</button></div>
 <h2>Return to farming — Azria</h2>
-<p>Walking test: open World Map, inspect, search the exact level 113 monster, inspect again, then navigate. Stop a map route using the game's own Stop button. Auto Hunt remains manual for now.</p>
+<p>Walking test: open World Map, inspect, search the exact level 113 monster, inspect again, then navigate. Stop a map route using the game's own Stop button. After arrival, close the World Map before the Auto Hunt check.</p>
 <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="farmConfirmed"> Zephyron is in Azria, on foot, with Auto Hunt OFF.</label>
 <div class="actions" style="margin-top:8px"><button class="secondary" id="searchFarm" disabled>Search Ghost King</button><button class="secondary" id="routeFarm" disabled>Walk to Ghost King</button></div>
 <p id="farmSummary" role="status" aria-live="polite"></p>
+<h2>Resume Auto Hunt — Zephyron</h2>
+<p>Close the World Map after arrival. Inspect before opening the menu with key 6, then inspect the stopped Auto Hunt panel before Start. Game settings are not changed.</p>
+<label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="huntConfirmed"> At the Ghost King spot on foot, key 6 assigned to Auto Hunt, level 113–113 and hunting settings reviewed.</label>
+<div class="actions" style="margin-top:8px"><button class="secondary" id="openHunt" disabled>Open Auto Hunt (6)</button><button class="secondary" id="startHunt" disabled>Start Auto Hunt once</button></div>
+<p id="huntSummary" role="status" aria-live="polite"></p>
 <p id="pilotResult" role="status" aria-live="polite">No live check yet.</p></div>
 <h2>Activity</h2><div id="history" role="log"></div>
 <p class="fine">Delivery is not proof of activation. Chrome may delay alarms or suspend minimized tabs. Stop before typing in game chat. Use only where automation is permitted.</p>
