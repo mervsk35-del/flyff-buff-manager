@@ -82,3 +82,13 @@ The live screenshot for v1.3.5 showed matching shop and inventory Penya balances
 
 ## Post-sale verification correction v1.3.7
 The user confirmed a live sale of 162 junk items for 112,000,177 Penya. The screenshot shows 195 to 33 occupied slots, 147,509,256 to 259,509,433 Penya, and a stable displayed 40 locked indicator. This proves that the displayed locked count can exceed the number of occupied inventory slots; its exact accounting scope is not established. Free capacity is 240 minus occupied (207 after the sale). We validate the locked indicator independently against total capacity, do not subtract it from free capacity, and do not infer specific locked item identities from it. The immediate post-click result now says awaiting inspection rather than unverified. No retry or second sale is needed to validate the already-observed live result. Updating/reloading the extension resets the session's in-memory before/after record.
+
+## Supervised Azria return shortcut v1.3.8
+The user clarified that Azria is not a Teleport-menu destination for this return trip: hotbar key 5 directly activates the Azria teleport. This pilot uses one ordinary Digit5 keydown/keyup pair, only after a fresh inspection and explicit confirmation of the assigned shortcut and any cost/consumable.
+
+1. Update to v1.3.8 and refresh the Zephyron tab. Stop buff automation and Auto Hunt. Remain in Darkon 2, close the shop, inventory, map, other dialogs and chat.
+2. Verify hotbar key 5 is assigned to the direct Azria teleport. Inspect Zephyron.
+3. Confirm the shortcut and any cost using the checkbox, then click **Return to Azria (5)** within 30 seconds. It sends key 5 once, never retries automatically, and blocks another return attempt within the same loaded game document.
+4. Visually confirm arrival and send a screenshot of Azria and the World Map if possible. The extension does not verify the arrival or resume Auto Hunt yet. No new sale is necessary.
+
+The game title, visible foreground target, fresh one-use inspection, no detected open dialog or editable field, and stopped extension buff run are required. The shortcut assignment and starting location are user-confirmed, not independently read by the pilot. Tests use simulated events only; compatibility and arrival require the user's live test.
