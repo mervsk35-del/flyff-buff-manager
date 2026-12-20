@@ -130,3 +130,8 @@ All action intents are recorded before dispatch, with no automatic retry after a
 ### v1.5.1 — inventory hotbar label correction
 
 The visible Inventory shortcut label alone does not prove that the inventory panel is open. The monitor distinguishes it from the visible inventory panel controls (Sell junk, Sort, Lock, Junk or a structurally identified panel), opens key 7 when the scene is clear, and verifies closing even when the shortcut label remains. Genuine unreadable inventory panels still stop without pressing a key or initiating a sale. No changes to full-only selling, character restrictions, or the cycle safeguards. To preserve local settings/calibration, update the files inside the same unpacked extension directory, reload it in chrome://extensions, then refresh the game and restart monitoring. Live confirmation required.
+
+
+### v1.5.2 — actual inventory Close control
+
+Key 7 opens the inventory but does not toggle it closed in the live client. The partial-inventory monitor, full-inventory cycle start, and post-sale closure now click the unique native Close control scoped to the verified Zephyron inventory panel. The monitor still verifies that the panel disappeared and stops if the control is missing or ambiguous. The integrated cycle pauses for manual closure at verified full/after-sale checkpoints if the Close control cannot be identified. No second key 7 is sent to close inventory. Full-only sale and all other guards are unchanged. Update in-place to preserve calibration; live Close-button verification is still required.
