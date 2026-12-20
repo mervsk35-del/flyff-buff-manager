@@ -135,7 +135,7 @@
     const money=/^((?:\d{1,3}(?:,\d{3})+|\d+))\s*penya$/;
     const penya=oneReading(inv,money,m=>num(m[1])),shopPenya=oneReading(shop,money,m=>num(m[1]));
     const slots=oneReading(inv,/^(\d+)\s*\/\s*(\d+)\s*slots\s*\(\s*(\d+)\s*locked\s*\)$/,m=>({occupied:Number(m[1]),capacity:Number(m[2]),locked:Number(m[3])}));
-    if(penya===null||shopPenya!==penya||!Number.isSafeInteger(penya)||penya<0||!slots||!Object.values(slots).every(Number.isSafeInteger)||slots.capacity<1||slots.locked<0||slots.locked>slots.capacity||slots.occupied<0||slots.occupied>slots.capacity-slots.locked)return {...none,reason:"Could not reconcile inventory slots and both Penya balances."};
+    if(penya===null||shopPenya!==penya||!Number.isSafeInteger(penya)||penya<0||!slots||!Object.values(slots).every(Number.isSafeInteger)||slots.capacity<1||slots.locked<0||slots.occupied<0||slots.occupied>slots.capacity||slots.locked>slots.occupied)return {...none,reason:"Could not reconcile inventory slots and both Penya balances."};
     const stats={...slots,penya};
     const buttons=unique(exact(inv,"Sell junk").map(n=>n.closest("button,[role=button]")).filter(n=>n&&inv.contains(n)));
     const canClick=!unsafe&&!saleAttempt&&!visibleLabels.includes("Trade")&&buttons.length===1&&slots.occupied>0&&clickable(buttons[0]);
