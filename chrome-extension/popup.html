@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flyff Buff Manager</title>
 <link rel="stylesheet" href="popup.css"></head><body>
-<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.3.1</p></div><span id="status">Stopped</span></header>
+<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.3.2</p></div><span id="status">Stopped</span></header>
 <p class="notice" id="target">Open the Echoes of Madrigal play page.</p>
 <div class="head"><span>On</span><span>Buff</span><span>Key</span><span>Min</span><span>Sec</span><span>Delay</span></div>
 <div id="rows"></div>
@@ -9,10 +9,12 @@
 <div class="actions"><button id="start">START</button><button id="stop" class="danger">STOP</button></div>
 <p id="message" role="status" aria-live="polite">Select this extension from the game tab to start. Reopen from any tab to stop.</p>
 <h2>Auto Sell — Zephyron only</h2>
-<div class="notice"><strong>Offline simulator + supervised teleport check</strong><p>Merchant navigation and selling are not implemented. Stop buffs, select Zephyron, and inspect. Open Teleport with key 4, inspect again, select Darkon 2, then inspect again before the separate free Travel check.</p>
+<div class="notice"><strong>Offline simulator + supervised teleport and map checks</strong><p>Merchant interaction and selling are not implemented. Flyff's own World Map navigation is under test. Stop buffs, select Zephyron, and inspect. Open Teleport with key 4, inspect again, select Darkon 2, then inspect again before the separate free Travel check.</p>
 <div class="actions"><button class="secondary" id="sim">Open simulator</button><button class="secondary" id="inspect">Inspect Zephyron</button></div>
 <div class="actions" style="margin-top:8px"><button class="secondary" id="menu" disabled>Test key 4 once</button></div>
 <div class="actions" style="margin-top:8px"><button class="secondary" id="selectTown" disabled>Select Darkon 2</button><button class="secondary" id="travelTown" disabled>Travel to Darkon 2</button></div>
+<div class="actions" style="margin-top:8px"><button class="secondary" id="map" disabled>Open World Map</button><button class="secondary" id="searchBolpor" disabled>Search Bolpor</button></div>
+<div class="actions" style="margin-top:8px"><button class="secondary" id="routeBolpor" disabled>Navigate to Bolpor</button><button class="secondary" id="stopRoute" disabled>Stop map route</button></div>
 <p id="pilotResult" role="status" aria-live="polite">No live check yet.</p></div>
 <h2>Activity</h2><div id="history" role="log"></div>
 <p class="fine">Delivery is not proof of activation. Chrome may delay alarms or suspend minimized tabs. Stop before typing in game chat. Use only where automation is permitted.</p>
