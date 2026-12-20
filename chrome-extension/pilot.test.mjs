@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import {readFileSync} from "node:fs";
 const source=file=>readFileSync(new URL(file,import.meta.url),"utf8");
-function fixture({title="Zephyron - Echoes of Madrigal",visibility="visible",url="https://echoesofmadrigal.com/play/next/",editable=false,run=null,labels=[]}={}){
+function fixture({title="Zephyron - Echoes of Madrigal",visibility="visible",url="https://echoesofmadrigal.com/play/next/",editable=false,run=null,labels=[],tree=null}={}){
  let listener,events=[],now=100000;
  const canvas={dispatchEvent:e=>events.push([e.type,e.key,e.code])};
  const nodes=labels.map(val=>({getBoundingClientRect:()=>({width:10,height:10,bottom:10,right:10,top:0,left:0}),getAttribute:()=>null,childElementCount:0,textContent:val}));
- const document={title,visibilityState:visibility,activeElement:{matches:()=>editable},querySelector:()=>canvas,querySelectorAll:()=>nodes};
- const ctx={document,location:new URL(url),crypto:{randomUUID:()=>"nonce"},Date:{now:()=>now},innerWidth:100,innerHeight:100,getComputedStyle:()=>({visibility:"visible",opacity:"1",display:"block"}),KeyboardEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},chrome:{runtime:{id:"test",onMessage:{addListener:f=>listener=f}},storage:{session:{get:async()=>({run})}}}};
+ const document={title,visibilityState:visibility,activeElement:{matches:()=>editable},querySelector:()=>canvas,querySelectorAll:()=>nodes,...tree?.document};
+ const ctx={document,location:new URL(url),crypto:{randomUUID:()=>"nonce"},Date:{now:()=>now},innerWidth:1000,innerHeight:1000,getComputedStyle:()=>({visibility:"visible",opacity:"1",display:"block",pointerEvents:"auto"}),KeyboardEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},chrome:{runtime:{id:"test",onMessage:{addListener:f=>listener=f}},storage:{session:{get:async()=>({run})}}}};
  vm.runInNewContext(source("pilot-probe.js"),ctx);
  const send=(m,id="test")=>new Promise(resolve=>{if(listener(m,{id},resolve)!==true)resolve(undefined);});
  return {send,events,document,advance:ms=>{now+=ms}};
@@ -35,5 +35,58 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.0");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.1");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+});
+
+const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
+function teleportTree({destination="Flarine",fee="Free",duplicateTravel=false,occluded=false}={}){
+ let counter=0,clicks=[],name,price,body;
+ const all=[];
+ function node(tag,text="",children=[]){
+   const x=10+counter++*15;
+   const n={tagName:tag.toUpperCase(),text,children,parentElement:null,disabled:false,
+     get textContent(){return this.children.length?this.children.map(c=>c.textContent).join(" "):this.text;},
+     get childElementCount(){return this.children.length;},
+     getBoundingClientRect:()=>({width:8,height:8,left:x,right:x+8,top:10,bottom:18}),
+     getAttribute:()=>null,matches:q=>q.includes(tag),
+     querySelectorAll(){return this.children.flatMap(c=>[c,...c.querySelectorAll()]);},
+     contains(n){return this===n||this.querySelectorAll().includes(n);},
+     closest(){for(let a=this;a;a=a.parentElement)if(a.tagName==="BUTTON")return a;return null;},
+     click(){clicks.push(this.textContent);if(this.textContent==="Darkon 2")name.text="Darkon 2";}
+   };
+   children.forEach(c=>c.parentElement=n);all.push(n);return n;
+ }
+ const row=node("span","Darkon 2");
+ const list=node("div","",[node("span","Flarine"),node("span","Saint Morning"),row]);
+ name=node("h2",destination);price=node("span",fee);
+ const button=node("button","Travel");
+ const details=node("div","",[name,node("span","TOWN"),node("span","Fee"),price,button]);
+ const panel=node("div","",[node("h1","Teleport"),node("span","Towns"),list,details,...(duplicateTravel?[node("button","Travel")]:[])]);
+ body=node("body","",[panel]);
+ return {clicks,name,price,document:{body,documentElement:{},querySelectorAll:()=>body.querySelectorAll(),elementFromPoint:(x,y)=>occluded?body:all.find(n=>{const r=n.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})}};
+}
+function teleFixture(opts={}){const tree=teleportTree(opts);return {tree,...fixture({tree})};}
+test("select Darkon 2 only; fresh inspection required for separate free Travel",async()=>{
+ const {tree,send}=teleFixture();let r=await send(inspect);
+ assert.equal(r.probe.canSelect,true);assert.equal(r.probe.canTravel,false);
+ assert.equal((await send(travelTown)).ok,false);assert.equal((await send(selectTown)).ok,true);
+ assert.deepEqual(tree.clicks,["Darkon 2"]);assert.equal((await send(travelTown)).ok,false);
+ r=await send(inspect);assert.equal(r.probe.destinationVerified,true);assert.equal(r.probe.canTravel,true);
+ assert.equal((await send(travelTown)).ok,true);assert.deepEqual(tree.clicks,["Darkon 2","Travel"]);
+ assert.equal((await send(travelTown)).ok,false);
+});
+for(const opts of [{destination:"Darkon 2",fee:"1,000"},{destination:"Flarine"},{destination:"Darkon 2",duplicateTravel:true},{destination:"Darkon 2",occluded:true}])test("travel blocked by unverified detail or control: "+JSON.stringify(opts),async()=>{
+ const {tree,send}=teleFixture(opts);await send(inspect);assert.equal((await send(travelTown)).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+test("destination changed after inspection fails closed",async()=>{
+ const {tree,send}=teleFixture({destination:"Darkon 2"});assert.equal((await send(inspect)).probe.canTravel,true);
+ tree.name.text="Flarine";assert.equal((await send(travelTown)).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+test("fee changed after inspection fails closed",async()=>{
+ const {tree,send}=teleFixture({destination:"Darkon 2"});assert.equal((await send(inspect)).probe.canTravel,true);
+ tree.price.text="1000";assert.equal((await send(travelTown)).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+test("expired travel authorization cannot click",async()=>{
+ const {tree,send,advance}=teleFixture({destination:"Darkon 2"});assert.equal((await send(inspect)).probe.canTravel,true);
+ advance(31000);assert.equal((await send({...travelTown,expires:140000})).ok,false);assert.deepEqual(tree.clicks,[]);
 });
