@@ -121,10 +121,25 @@
     result.trade=!unsafe&&clickable(trade)?trade:null;
     return result;
   }
+  function readings(root,pattern,convert){
+    const matches=[root,...root.querySelectorAll("span,div,p,strong,small,label,button,b")].filter(n=>visible(n)).map(n=>norm(n.textContent).match(pattern)).filter(Boolean).map(convert);
+    return [...new Set(matches.map(x=>JSON.stringify(x)))].map(x=>JSON.parse(x));
+  }
   function oneReading(root,pattern,convert){
-    const matches=[root,...root.querySelectorAll("span,div,p,strong,small,label,button")].filter(n=>visible(n)).map(n=>norm(n.textContent).match(pattern)).filter(Boolean).map(convert);
-    const uniqueReadings=[...new Set(matches.map(x=>JSON.stringify(x)))];
-    return uniqueReadings.length===1?JSON.parse(uniqueReadings[0]):null;
+    const values=readings(root,pattern,convert);
+    return values.length===1?values[0]:null;
+  }
+  // The shop contains many unrelated item prices. Only the labelled wallet region
+  // may supply the shop balance; never use item prices or copy the inventory value.
+  function shopWallet(shop){
+    const names=exact(shop,"Your Penya");
+    if(names.length!==1)return null;
+    const match=/^(?:your penya\s*)?((?:\d{1,3}(?:,\d{3})+|\d+))\s*penya$/;
+    for(let n=names[0].parentElement;n&&n!==shop&&shop.contains(n);n=n.parentElement){
+      const candidates=readings(n,match,m=>num(m[1]));
+      if(candidates.length)return candidates.length===1?candidates[0]:null;
+    }
+    return null;
   }
   const num=x=>Number(x.replaceAll(",",""));
   function saleControls(merchant,unsafe,visibleLabels){
@@ -133,9 +148,9 @@
     const inv=merchant.inventoryPanel,shop=merchant.shopPanel;
     if(exact(inv,"Zephyron").length!==1)return {...none,reason:"Inventory character identity not verified."};
     const money=/^((?:\d{1,3}(?:,\d{3})+|\d+))\s*penya$/;
-    const penya=oneReading(inv,money,m=>num(m[1])),shopPenya=oneReading(shop,money,m=>num(m[1]));
+    const penya=oneReading(inv,money,m=>num(m[1])),shopPenya=shopWallet(shop);
     const slots=oneReading(inv,/^(\d+)\s*\/\s*(\d+)\s*slots\s*\(\s*(\d+)\s*locked\s*\)$/,m=>({occupied:Number(m[1]),capacity:Number(m[2]),locked:Number(m[3])}));
-    if(penya===null||shopPenya!==penya||!Number.isSafeInteger(penya)||penya<0||!slots||!Object.values(slots).every(Number.isSafeInteger)||slots.capacity<1||slots.locked<0||slots.occupied<0||slots.occupied>slots.capacity||slots.locked>slots.occupied)return {...none,reason:"Could not reconcile inventory slots and both Penya balances."};
+    if(penya===null||shopPenya!==penya||!Number.isSafeInteger(penya)||penya<0||!slots||!Object.values(slots).every(Number.isSafeInteger)||slots.capacity<1||slots.locked<0||slots.occupied<0||slots.occupied>slots.capacity||slots.locked>slots.occupied)return {...none,reason:"Sale disabled. Inventory Penya: "+(penya==null?"unreadable":penya.toLocaleString("en-US"))+"; shop Your Penya: "+(shopPenya==null?"unreadable":shopPenya.toLocaleString("en-US"))+"; slots: "+(slots==null?"unreadable":slots.occupied+"/"+slots.capacity+" ("+slots.locked+" locked)")+". Both balances must match and slots must be valid."};
     const stats={...slots,penya};
     const buttons=unique(exact(inv,"Sell junk").map(n=>n.closest("button,[role=button]")).filter(n=>n&&inv.contains(n)));
     const canClick=!unsafe&&!saleAttempt&&!visibleLabels.includes("Trade")&&buttons.length===1&&slots.occupied>0&&clickable(buttons[0]);
