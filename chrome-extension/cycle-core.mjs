@@ -15,7 +15,8 @@ export function decideCycle(phase,p){
   case "teleportSelect":return p.canTravel?next("teleportTravel"):p.canSelect?action("selectDarkon","teleportTravel"):wait();
   case "teleportTravel":return p.canTravel?action("travelDarkon","townMap",5000):wait();
   case "townMap":return p.ready?action("openTownMap","townSearch"):wait();
-  case "townSearch":return p.canSearch?action("searchBolpor","townRoute"):p.map&&p.distance!=null?next("townRoute"):wait();
+  case "townSearch":return p.canClearStaleRoute?action("clearTownRoute","townFlagCleared"):p.map&&p.flagDistance>2000?pause("Remote route still set. Click World Map Stop manually, then Resume.","townFlagCleared"):p.canSearch?action("searchBolpor","townRoute"):p.map&&p.distance!=null?next("townRoute"):wait();
+  case "townFlagCleared":return p.map&&p.flag==="no flag"?next("townSearch"):wait();
   case "townRoute":return p.nearby&&p.flag==="no flag"?next("townClose"):p.distance>200?halt("Bolpor is not within the expected Darkon 2 proximity."):p.canRoute?action("routeBolpor","townArrive"):wait();
   case "townArrive":return p.nearby&&p.flag==="no flag"?next("townClose"):wait();
   case "townClose":return p.nearby&&p.flag==="no flag"?(p.canCloseMap?action("closeTownMap","npc"):pause("Bolpor nearby. Close World Map manually, then Resume.","npc")):wait();
@@ -27,7 +28,8 @@ export function decideCycle(phase,p){
   case "inventoryClose":return p.bolporShop?wait():p.slots&&p.slots.occupied<p.slots.capacity?(p.canCloseInventory?action("closeSoldInventory","azria"):pause("Sale inventory verified. Close Inventory manually, then Resume.","azria")):p.ready?next("azria"):wait();
   case "azria":return p.ready?action("returnAzria","farmMap",5000):wait();
   case "farmMap":return p.ready?action("openFarmMap","farmSearch"):wait();
-  case "farmSearch":return p.canFarmSearch?action("searchFarm","farmRoute"):p.map&&p.farmDistance!=null?next("farmRoute"):wait();
+  case "farmSearch":return p.canClearStaleRoute?action("clearFarmRoute","farmFlagCleared"):p.map&&p.flagDistance>2000?pause("Remote route still set. Click World Map Stop manually, then Resume.","farmFlagCleared"):p.canFarmSearch?action("searchFarm","farmRoute"):p.map&&p.farmDistance!=null?next("farmRoute"):wait();
+  case "farmFlagCleared":return p.map&&p.flag==="no flag"?next("farmSearch"):wait();
   case "farmRoute":return p.farmNearby?next("farmClose"):p.farmDistance>2000?halt("Ghost King is outside expected Azria proximity."):p.canFarmRoute?action("routeFarm","farmArrive"):wait();
   case "farmArrive":return p.farmNearby?next("farmClose"):wait();
   case "farmClose":return p.farmNearby?(p.canCloseMap?action("closeFarmMap","resumeOpen"):pause("Farm location nearby. Close World Map manually, then Resume.","resumeOpen")):wait();
