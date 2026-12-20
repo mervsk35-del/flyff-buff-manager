@@ -35,7 +35,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.9");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.4.0");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -314,4 +314,63 @@ test("farm route blocks expired authorization",async()=>{
 test("farm distance 3 m with no flag is proximity evidence only",async()=>{
  const {send}=mapFixture({...farmOptions,distance:3});
  const r=await send(inspect);assert.equal(r.probe.farmNearby,true);assert.equal(r.probe.canFarmRoute,false);
+});
+
+const openHunt={...menu,type:"pilotOpenHunt",huntConfirmed:true},startHunt={...menu,type:"pilotStartHunt",huntConfirmed:true};
+function huntTree({state="stopped",duplicate=false,occluded=false,otherDialog=false,otherFocus=false,missingPrompt=false,scrolled=false}={}){
+ let count=0,clicks=[],all=[];
+ function node(tag,text="",children=[]){
+  const x=10+count++*15;
+  const n={tagName:tag.toUpperCase(),text,children,parentElement:null,disabled:false,
+    get textContent(){return this.children.length?this.children.map(c=>c.textContent).join(" "):this.text;},
+    get childElementCount(){return this.children.length;},
+    getBoundingClientRect:()=>({width:8,height:8,left:x,right:x+8,top:10,bottom:18}),
+    getAttribute:()=>null,matches:q=>q.includes(tag),querySelectorAll(){return this.children.flatMap(c=>[c,...c.querySelectorAll()]);},
+    contains(el){return this===el||this.querySelectorAll().includes(el);},
+    closest(){for(let a=this;a;a=a.parentElement)if(a.tagName==="BUTTON")return a;return null;},
+    click(){clicks.push(this.textContent);}
+  };
+  children.forEach(c=>c.parentElement=n);all.push(n);return n;
+ }
+ const status=node("span",state==="stopped"?"Stopped":state==="running"?"Fighting Ghost of the Forgotten King":"Paused");
+ const start=node("button","Start");
+ const statusBox=node("div","",state==="stopped"?[status,...(missingPrompt?[]:[node("span","Start hunts around where you stand.")]),start,...(duplicate?[node("button","Start")]:[])]:[status,node("button","Pause"),node("button","Stop")]);
+ const panel=node("div","",[node("h2","Auto Hunt"),...(scrolled?[]:[statusBox,node("span","Hunt"),node("span","Support")]),node("span","Combat"),node("span","Targets"),node("span","Supplies"),node("span","Hunting centre")]);
+ const hud=node("button","START");
+ const body=node("body","",[hud,panel,...(otherDialog?[node("h2","World Map")]:[])]);
+ return {clicks,status,start,hud,document:{body,documentElement:{},activeElement:{matches:()=>otherFocus},querySelectorAll:()=>body.querySelectorAll(),elementFromPoint:(x,y)=>occluded?body:all.find(n=>{const r=n.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})}};
+}
+function huntFixture(opts={}){const tree=huntTree(opts);return {tree,...fixture({tree})};}
+test("key 6 opens Auto Hunt with confirmation and fresh inspection",async()=>{
+ const f=fixture();assert.equal((await f.send(inspect)).probe.canOpenHunt,true);
+ assert.equal((await f.send({...openHunt,huntConfirmed:false})).ok,false);assert.deepEqual(f.events,[]);
+ await f.send(inspect);assert.equal((await f.send(openHunt)).ok,true);assert.deepEqual(f.events,[["keydown","6","Digit6"],["keyup","6","Digit6"]]);
+ assert.equal((await f.send(openHunt)).ok,false);
+});
+test("only stopped panel Start is clicked, not HUD START; no second click",async()=>{
+ const {tree,send}=huntFixture();
+ const r=await send(inspect);assert.equal(r.probe.huntStatus,"stopped");assert.equal(r.probe.canStartHunt,true);assert.equal(r.probe.canOpenHunt,false);
+ assert.equal((await send({...startHunt,huntConfirmed:false})).ok,false);assert.deepEqual(tree.clicks,[]);
+ await send(inspect);assert.equal((await send(startHunt)).ok,true);assert.deepEqual(tree.clicks,["Start"]);
+ assert.equal((await send(inspect)).probe.canStartHunt,false);assert.equal((await send(startHunt)).ok,false);assert.deepEqual(tree.clicks,["Start"]);
+});
+for(const opts of [{state:"running"},{state:"paused"},{duplicate:true},{occluded:true},{otherDialog:true},{otherFocus:true},{missingPrompt:true},{scrolled:true}])test("Auto Hunt start refuses ambiguous or unsafe state "+JSON.stringify(opts),async()=>{
+ const {tree,send}=huntFixture(opts);
+ assert.equal((await send(inspect)).probe.canStartHunt,false);assert.equal((await send(startHunt)).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+test("running panel identifies exact Ghost King without toggling Stop",async()=>{
+ const {tree,send}=huntFixture({state:"running"});const r=await send(inspect);
+ assert.equal(r.probe.huntStatus,"fighting ghost king");assert.equal(r.probe.canOpenHunt,false);assert.equal((await send(startHunt)).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+test("changed state after inspection prevents Start",async()=>{
+ const {tree,send}=huntFixture();assert.equal((await send(inspect)).probe.canStartHunt,true);
+ tree.status.text="Paused";assert.equal((await send(startHunt)).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+test("opening Auto Hunt is blocked if its panel or a map is open",async()=>{
+ const f=huntFixture();await f.send(inspect);assert.equal((await f.send(openHunt)).ok,false);
+ const g=fixture({labels:["World Map"]});await g.send(inspect);assert.equal((await g.send(openHunt)).ok,false);
+});
+test("start cannot act on a stale inspect or non-Zephyron tab",async()=>{
+ const f=huntFixture();await f.send(inspect);f.advance(31000);assert.equal((await f.send({...startHunt,expires:140000})).ok,false);
+ const g=huntFixture();await g.send(inspect);g.document.title="Other - Echoes of Madrigal";assert.equal((await g.send(startHunt)).ok,false);assert.deepEqual(g.tree.clicks,[]);
 });
