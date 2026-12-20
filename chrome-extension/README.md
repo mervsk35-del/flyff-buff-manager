@@ -52,3 +52,13 @@ A live screenshot shows the in-game map's Bolpor search result as **Shop, 70 m**
 6. Watch the shop distance decrease. Within five metres the diagnostic says nearby, not arrival confirmed; visually verify Zephyron is next to Bolpor. If movement fails or labels are not recognized, stop the test.
 
 The 200 m distance cap and 5 m nearby threshold are conservative pilot defaults, not known game ranges. Flag coordinates are from the user's screenshot, used only to verify a route before allowing Stop; the extension does not click map coordinates or infer arrival. The result click is one ordinary DOM action; the game controls movement. A new inspection is needed between steps. Automatic selling, interaction with NPCs, and return travel are not implemented. No live compatibility is claimed until user testing.
+
+## Supervised Bolpor Trade v1.3.3
+Live screenshots confirm the map reported Bolpor at 3 metres and that the NPC's 3D label was not exposed as a detectable DOM label. Clicking the NPC manually opens a dialogue that exposes Bolpor and Trade. The new pilot opens that dialogue's Trade button, not the 3D NPC itself.
+
+1. Before opening any shop, manually check the game's inventory and turn its built-in Auto Sell junk toggle OFF. The native toggle may automatically sell marked junk when a shop opens; the pilot does not control or detect its state. Close inventory afterward.
+2. Stop buff automation, keep Zephyron visible beside Bolpor, and click Bolpor manually. The dialogue should show Bolpor twice, Trade, Introduction and Goodbye.
+3. Inspect Zephyron. Check the acknowledgement that Auto Sell is off, then click **Open Bolpor's Trade** within 30 seconds.
+4. Inspect again to see whether Bolpor's shop and the inventory have been structurally verified. Send a screenshot of the game windows and diagnostic. The pilot makes no Sell junk click, and does not automatically interact with the 3D NPC.
+
+Trade requires a unique visible Trade button inside the verified Bolpor dialogue, no conflicting map/shop/inventory, and a fresh one-use authorization with the Auto Sell acknowledgement. Shop and inventory checks are read-only. A successful DOM click is not proof that the shop opened. If labels or layout differ, the pilot fails closed. No fixed coordinates or game-internal APIs are used.
