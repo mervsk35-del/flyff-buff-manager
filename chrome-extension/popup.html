@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flyff Buff Manager</title>
 <link rel="stylesheet" href="popup.css"></head><body>
-<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.4.0</p></div><span id="status">Stopped</span></header>
+<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.4.1</p></div><span id="status">Stopped</span></header>
 <p class="notice" id="target">Open the Echoes of Madrigal play page.</p>
 <div class="head"><span>On</span><span>Buff</span><span>Key</span><span>Min</span><span>Sec</span><span>Delay</span></div>
 <div id="rows"></div>
@@ -9,12 +9,18 @@
 <div class="actions"><button id="start">START</button><button id="stop" class="danger">STOP</button></div>
 <p id="message" role="status" aria-live="polite">Select this extension from the game tab to start. Reopen from any tab to stop.</p>
 <h2>Auto Sell — Zephyron only</h2>
-<div class="notice"><strong>Offline simulator + supervised teleport, map, Trade and sale checks</strong><p>Click Bolpor manually to open his dialogue. The supervised sale test uses the game's Sell junk button once, only after you review marked items and inspect the balances. Turn off the game's own Auto Sell option before opening a shop. Stop buffs, select Zephyron, and inspect. Open Teleport with key 4, inspect again, select Darkon 2, then inspect again before the separate free Travel check.</p>
+<div class="notice"><strong>Offline simulator + supervised teleport, map, Trade and sale checks</strong><p>Use the supervised Bolpor scene-click test or click Bolpor manually. The supervised sale test uses the game's Sell junk button once, only after you review marked items and inspect the balances. Turn off the game's own Auto Sell option before opening a shop. Stop buffs, select Zephyron, and inspect. Open Teleport with key 4, inspect again, select Darkon 2, then inspect again before the separate free Travel check.</p>
 <div class="actions"><button class="secondary" id="sim">Open simulator</button><button class="secondary" id="inspect">Inspect Zephyron</button></div>
 <div class="actions" style="margin-top:8px"><button class="secondary" id="menu" disabled>Test key 4 once</button></div>
 <div class="actions" style="margin-top:8px"><button class="secondary" id="selectTown" disabled>Select Darkon 2</button><button class="secondary" id="travelTown" disabled>Travel to Darkon 2</button></div>
 <div class="actions" style="margin-top:8px"><button class="secondary" id="map" disabled>Open World Map</button><button class="secondary" id="searchBolpor" disabled>Search Bolpor</button></div>
 <div class="actions" style="margin-top:8px"><button class="secondary" id="routeBolpor" disabled>Navigate to Bolpor</button><button class="secondary" id="stopRoute" disabled>Stop map route</button></div>
+<h2>Bolpor interaction test</h2>
+<p>Stand beside Bolpor, stop all movement, close all windows and zoom the camera so Bolpor is clearly visible. Inspect, then capture a private local view and click Bolpor in the preview within 20 seconds. Do not move the camera or character. No automatic sale.</p>
+<label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="npcConfirmed"> Zephyron is stationary beside Bolpor; Auto Hunt and the game's Auto Sell are OFF.</label>
+<div class="actions" style="margin-top:8px"><button class="secondary" id="captureNpc" disabled>Capture Bolpor view</button></div>
+<div id="npcPreview" hidden><p>Click the centre of Bolpor in this image to test the game's NPC dialogue. Click only once.</p><img id="npcImage" alt="Current Zephyron game view" style="width:100%;display:block;cursor:crosshair;border-radius:5px"><button id="cancelNpc" class="secondary" style="margin-top:8px">Discard preview</button></div>
+<p id="npcSummary" role="status" aria-live="polite"></p>
 <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="autoSellOff"> I verified the game's Auto Sell junk toggle is OFF.</label>
 <div class="actions" style="margin-top:8px"><button class="secondary" id="tradeBolpor" disabled>Open Bolpor's Trade</button></div>
 <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="junkReviewed"> I reviewed all junk marks and approve selling all marked junk.</label>
