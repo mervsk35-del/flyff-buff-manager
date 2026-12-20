@@ -36,7 +36,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.0");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.1");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -620,4 +620,23 @@ test("worker integrates all phases, records actions before sending and restores 
  assert.equal(f.session.cycle,undefined);assert.match(f.session.cycleResult.status,/Cycle complete/);
  assert.equal(f.session.monitor.autoCycle,true);assert.equal(f.session.run.nonce,"buff-page");
  assert.equal(actions.filter(a=>a==="sellJunk").length,1);assert.ok(actions.indexOf("sellJunk")<actions.indexOf("returnAzria")&&actions.indexOf("returnAzria")<actions.indexOf("startHunt"));
+});
+
+test("key 7 Inventory hotbar label alone is not an open panel",async()=>{
+ const f=fixture({monitor,labels:["Inventory","Teleport"]});
+ const r=await f.send(monitorMessage("monitorOpen"));
+ assert.equal(r.ok,true);assert.equal(r.opened,true);
+ assert.deepEqual(f.events,[["keydown","7","Digit7"],["keyup","7","Digit7"]]);
+ assert.equal((await f.send(monitorMessage("monitorVerifyClosed"))).ok,true);
+});
+test("visible inventory controls with unreadable totals block any key toggle",async()=>{
+ for(const labels of [["Inventory","Sell junk"],["Inventory","Sort"],["Inventory","Lock"],["Sell junk"]]){
+  const f=fixture({monitor,labels});
+  assert.equal((await f.send(monitorMessage("monitorOpen"))).ok,false);
+  assert.equal((await f.send(monitorMessage("monitorVerifyClosed"))).ok,false);
+  assert.deepEqual(f.events,[]);
+ }
+ const f=inventoryFixture("unreadable");
+ assert.equal((await f.send(monitorMessage("monitorOpen"))).ok,false);
+ assert.deepEqual(f.events,[]);
 });
