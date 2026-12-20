@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import {readFileSync} from "node:fs";
 const source=file=>readFileSync(new URL(file,import.meta.url),"utf8");
-function fixture({title="Zephyron - Echoes of Madrigal",visibility="visible",url="https://echoesofmadrigal.com/play/next/",editable=false,run=null,labels=[],tree=null}={}){
+function fixture({title="Zephyron - Echoes of Madrigal",visibility="visible",url="https://echoesofmadrigal.com/play/next/",editable=false,run=null,monitor=null,labels=[],tree=null}={}){
  let listener,events=[],now=100000;
  const canvas={dispatchEvent:e=>events.push([e.type,e.key,e.code])};
  const nodes=labels.map(val=>({getBoundingClientRect:()=>({width:10,height:10,bottom:10,right:10,top:0,left:0}),getAttribute:()=>null,childElementCount:0,textContent:val}));
  const document={elementFromPoint:()=>canvas,title,visibilityState:visibility,activeElement:{matches:()=>editable},querySelector:()=>canvas,querySelectorAll:()=>nodes,...tree?.document};
- const ctx={document,window:{},PointerEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},MouseEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},HTMLInputElement:tree?.InputElement,Event:class{constructor(type,init){this.type=type;Object.assign(this,init);}},location:new URL(url),crypto:{randomUUID:()=>"nonce"},Date:{now:()=>now},innerWidth:1000,innerHeight:1000,getComputedStyle:()=>({visibility:"visible",opacity:"1",display:"block",pointerEvents:"auto"}),KeyboardEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},chrome:{runtime:{id:"test",onMessage:{addListener:f=>listener=f}},storage:{session:{get:async()=>({run})}}}};
+ const ctx={document,window:{},PointerEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},MouseEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},HTMLInputElement:tree?.InputElement,Event:class{constructor(type,init){this.type=type;Object.assign(this,init);}},location:new URL(url),crypto:{randomUUID:()=>"nonce"},Date:{now:()=>now},innerWidth:1000,innerHeight:1000,getComputedStyle:()=>({visibility:"visible",opacity:"1",display:"block",pointerEvents:"auto"}),KeyboardEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},chrome:{runtime:{id:"test",onMessage:{addListener:f=>listener=f}},storage:{session:{get:async()=>({run,monitor})}}}};
  vm.runInNewContext(source("pilot-probe.js"),ctx);
  const send=(m,id="test")=>new Promise(resolve=>{if(listener(m,{id},resolve)!==true)resolve(undefined);});
  return {send,events,document,advance:ms=>{now+=ms}};
@@ -35,7 +35,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.4.2");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.4.3");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -150,7 +150,7 @@ test("map distance within five metres reports nearby, not confirmed arrival",asy
 });
 
 const tradeAction={...menu,type:"pilotTradeBolpor",autoSellOff:true};
-function merchantTree({merchant="Bolpor",duplicate=false,shop=false,inventory=false,occluded=false,missingGoodbye=false,extraTrade=false,otherFocus=false,saleStats=false,invName="Zephyron",shopBalance="147,509,256 Penya",invBalance="147,509,256 Penya",slotText="195 / 240 slots (40 locked)",duplicateSell=false,walletLabel="Your Penya",ambiguousWallet=false,includePrices=true}={}){
+function merchantTree({merchant="Bolpor",duplicate=false,shop=false,inventory=false,occluded=false,missingGoodbye=false,extraTrade=false,otherFocus=false,saleStats=false,invName="Zephyron",shopBalance="147,509,256 Penya",invBalance="147,509,256 Penya",slotText="240 / 240 slots (40 locked)",duplicateSell=false,walletLabel="Your Penya",ambiguousWallet=false,includePrices=true,inventoryOnly=false}={}){
  let counter=0,clicks=[],all=[];
  function node(tag,text="",children=[]){
   const x=10+counter++*15;
@@ -171,7 +171,7 @@ function merchantTree({merchant="Bolpor",duplicate=false,shop=false,inventory=fa
  const shopMoney=node("span",shopBalance),invMoney=node("span",invBalance),slots=node("span",slotText);
  const shopPanel=node("div","",[node("h2","Shop"),node("span",merchant),node("button","Buy"),node("button","Buyback"),node("button","Quick sell"),...(saleStats?[node("div","",[node("span",walletLabel),shopMoney,...(ambiguousWallet?[node("span","123 Penya")]:[])]),...(includePrices?[node("div","",[node("span","40 Penya"),node("span","70 Penya"),node("span","140 Penya")])]:[])]:[])]);
  const inventoryPanel=node("div","",[node("h2","Inventory"),node("button","Sort"),node("button","Lock"),node("button","Junk"),node("button","Sell junk"),...(duplicateSell?[node("button","Sell junk")]:[]),...(saleStats?[node("h2",invName),invMoney,slots]:[])]);
- const body=node("body","",[shop?shopPanel:dialog,...(inventory?[inventoryPanel]:[]),...(extraTrade?[node("button","Trade")]:[])]);
+ const body=node("body","",[...(inventoryOnly?[]:[shop?shopPanel:dialog]),...(inventory?[inventoryPanel]:[]),...(extraTrade?[node("button","Trade")]:[])]);
  return {title,name,trade,clicks,shopMoney,invMoney,slots,document:{body,documentElement:{},activeElement:{matches:()=>otherFocus},querySelectorAll:()=>body.querySelectorAll(),elementFromPoint:(x,y)=>occluded?body:all.find(n=>{const r=n.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})}};
 }
 function tradeFixture(opts={}){const tree=merchantTree(opts);return {tree,...fixture({tree})};}
@@ -199,11 +199,11 @@ const sellAction={...menu,type:"pilotSellJunk",autoSellOff:true,junkReviewed:tru
 function saleFixture(opts={}){return tradeFixture({shop:true,inventory:true,saleStats:true,...opts});}
 test("marked junk sale requires matching live totals and explicit confirmation; one click only",async()=>{
  const {tree,send}=saleFixture();let r=await send(inspect);
- assert.equal(r.probe.canSell,true);assert.equal(r.probe.saleStats.occupied,195);assert.equal(r.probe.saleStats.penya,147509256);
+ assert.equal(r.probe.canSell,true);assert.equal(r.probe.saleStats.occupied,240);assert.equal(r.probe.saleStats.penya,147509256);
  assert.equal((await send(sellAction)).ok,true);assert.deepEqual(tree.clicks,["Sell junk"]);
  r=await send(inspect);assert.equal(r.probe.saleReport.status,"unchanged");assert.equal(r.probe.canSell,false);assert.equal((await send(sellAction)).ok,false);
  tree.slots.text="50 / 240 slots (40 locked)";tree.shopMoney.text=tree.invMoney.text="190,000,000 Penya";
- r=await send(inspect);assert.equal(r.probe.saleReport.status,"consistent");assert.equal(r.probe.saleReport.slotsRemoved,145);assert.equal(r.probe.saleReport.penyaGained,42490744);assert.equal(r.probe.canSell,false);
+ r=await send(inspect);assert.equal(r.probe.saleReport.status,"consistent");assert.equal(r.probe.saleReport.slotsRemoved,190);assert.equal(r.probe.saleReport.penyaGained,42490744);assert.equal(r.probe.canSell,false);
 });
 for(const opts of [{merchant:"Other NPC"},{invName:"Other character"},{shopBalance:"1 Penya"},{slotText:"unreadable"},{slotText:"241 / 240 slots (40 locked)"},{duplicateSell:true},{occluded:true}])test("sale blocked on invalid or ambiguous data: "+JSON.stringify(opts),async()=>{
  const {tree,send}=saleFixture(opts);assert.equal((await send(inspect)).probe.canSell,false);assert.equal((await send(sellAction)).ok,false);assert.deepEqual(tree.clicks,[]);
@@ -223,16 +223,16 @@ test("changed locked slot count cannot be called a consistent sale",async()=>{
 
 test("locked items occupy slots, not a reduction in capacity",async()=>{
  for(const [slotText,occupied] of [["195 / 240 slots (40 locked)",195],["220 / 240 slots (40 locked)",220],["240 / 240 slots (40 locked)",240]]){
-  const {send}=saleFixture({slotText});const r=await send(inspect);assert.equal(r.probe.canSell,true);assert.equal(r.probe.saleStats.occupied,occupied);assert.equal(r.probe.saleStats.capacity-r.probe.saleStats.occupied,240-occupied);
+  const {send}=saleFixture({slotText});const r=await send(inspect);assert.equal(r.probe.canSell,occupied===240);assert.equal(r.probe.saleStats.occupied,occupied);assert.equal(r.probe.saleStats.capacity-r.probe.saleStats.occupied,240-occupied);
  }
 });
 test("game locked indicator can exceed occupied slots; free slots still use total minus occupied",async()=>{
- const {send}=saleFixture({slotText:"33 / 240 slots (40 locked)"});const r=await send(inspect);assert.equal(r.probe.canSell,true);assert.equal(r.probe.saleStats.capacity-r.probe.saleStats.occupied,207);
+ const {send}=saleFixture({slotText:"33 / 240 slots (40 locked)"});const r=await send(inspect);assert.equal(r.probe.canSell,false);assert.equal(r.probe.saleStats.capacity-r.probe.saleStats.occupied,207);
 });
-test("live sale screenshot values produce consistent totals even when locked exceeds occupied",async()=>{
+test("full-inventory sale produces consistent totals even when locked exceeds occupied",async()=>{
  const {tree,send}=saleFixture();await send(inspect);const click=await send(sellAction);assert.equal(click.probe.saleReport.status,"awaiting inspection");
  tree.slots.text="33 / 240 slots (40 locked)";tree.shopMoney.text=tree.invMoney.text="259,509,433 Penya";
- const r=await send(inspect);assert.equal(r.probe.saleReport.status,"consistent");assert.equal(r.probe.saleReport.slotsRemoved,162);assert.equal(r.probe.saleReport.penyaGained,112000177);assert.equal(r.probe.canSell,false);
+ const r=await send(inspect);assert.equal(r.probe.saleReport.status,"consistent");assert.equal(r.probe.saleReport.slotsRemoved,207);assert.equal(r.probe.saleReport.penyaGained,112000177);assert.equal(r.probe.canSell,false);
 });
 test("locked indicator exceeding total capacity remains invalid",async()=>{
  const {send}=saleFixture({slotText:"33 / 240 slots (241 locked)"});assert.equal((await send(inspect)).probe.canSell,false);
@@ -405,4 +405,116 @@ test("NPC capture rejects dialogs, active input, running buffs",async()=>{
 test("NPC capture is invalidated by a later inspection",async()=>{
  const f=fixture();await f.send(inspect);await f.send(captureNpc);await f.send(inspect);
  assert.equal((await f.send(clickNpc)).ok,false);assert.equal(f.events.length,0);
+});
+
+const monitor={token:"mon"};
+const monitorMessage=type=>({type,nonce:"nonce",token:"mon",expires:110000});
+function inventoryFixture(slotText="239 / 240 slots (40 locked)",opts={}){
+ const tree=merchantTree({inventoryOnly:true,inventory:true,saleStats:true,slotText,...opts});
+ return {tree,...fixture({monitor,tree})};
+}
+test("inventory monitor key 7 opens only from verified clear game",async()=>{
+ const f=fixture({monitor});
+ assert.equal((await f.send({type:"monitorProbe"})).ok,true);
+ assert.equal((await f.send(monitorMessage("monitorOpen"))).opened,true);
+ assert.deepEqual(f.events,[["keydown","7","Digit7"],["keyup","7","Digit7"]]);
+});
+test("inventory reader reads partial inventory independently of shop or Penya and leaves existing panel open",async()=>{
+ const f=inventoryFixture();
+ const r=await f.send(monitorMessage("monitorOpen"));assert.equal(r.ok,true);assert.equal(r.opened,false);assert.equal(r.slots.occupied,239);
+ assert.equal((await f.send(monitorMessage("monitorRead"))).slots.capacity,240);
+ assert.equal((await f.send(monitorMessage("monitorClose"))).ok,false);assert.deepEqual(f.events,[]);
+});
+test("full inventory count equals total capacity, locked is not subtracted",async()=>{
+ const f=inventoryFixture("240 / 240 slots (40 locked)");
+ const r=await f.send(monitorMessage("monitorRead"));assert.equal(r.ok,true);assert.equal(r.slots.occupied,r.slots.capacity);assert.equal(r.slots.locked,40);
+});
+for(const opts of [{slotText:"241 / 240 slots (40 locked)"},{slotText:"unknown"},{invName:"Other character"},{otherFocus:true}])test("inventory monitor rejects invalid totals or identity: "+JSON.stringify(opts),async()=>{
+ const f=inventoryFixture(opts.slotText,opts);
+ assert.equal((await f.send(monitorMessage("monitorRead"))).ok,false);assert.deepEqual(f.events,[]);
+});
+test("inventory monitor refuses expired, wrong character, absent token, and open map",async()=>{
+ for(const opts of [{monitor:null},{monitor,title:"Other - Echoes of Madrigal"},{monitor,labels:["World Map"]},{monitor,visibility:"hidden"},{monitor,editable:true}]){
+  const f=fixture(opts);assert.equal((await f.send(monitorMessage("monitorOpen"))).ok,false);assert.deepEqual(f.events,[]);
+ }
+ const f=fixture({monitor});f.advance(30000);assert.equal((await f.send(monitorMessage("monitorOpen"))).ok,false);
+});
+test("only full inventory may enable live native sale",async()=>{
+ for(const n of [0,195,220,239,240]){
+  const f=saleFixture({slotText:n+" / 240 slots (40 locked)"});
+  const r=await f.send(inspect);assert.equal(r.probe.canSell,n===240);
+  if(n<240){assert.equal((await f.send(sellAction)).ok,false);assert.deepEqual(f.tree.clicks,[]);}
+ }
+});
+
+function workerFixture({occupied=239,active=true,alreadyOpen=false,readError=false,run=null}={}){
+ let listener,alarmListener,now=100000,tab={id:1,active:true,url:"https://echoesofmadrigal.com/play/next/",title:"Zephyron - Echoes of Madrigal"};
+ const session={...(run?{run}:{})},local={},alarms=new Map(),messages=[];
+ const store=obj=>({get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).map(k=>[k,structuredClone(obj[k])])),set:async data=>Object.assign(obj,structuredClone(data)),remove:async k=>delete obj[k],setAccessLevel:async()=>{}});
+ const chrome={runtime:{id:"test",getURL:x=>"ext:"+x,onMessage:{addListener:f=>listener=f},onStartup:{addListener:()=>{}},onInstalled:{addListener:()=>{}}},storage:{session:store(session),local:store(local)},
+  tabs:{get:async()=>({...tab}),sendMessage:async(id,m)=>{messages.push(m.type);const slots={occupied,capacity:240,locked:40};
+    if(m.type==="monitorProbe")return {ok:true,canvas:true,nonce:"page"};
+    if(m.type==="monitorOpen")return alreadyOpen?{ok:true,opened:false,slots}:{ok:true,opened:true};
+    if(m.type==="monitorRead")return readError?{ok:false,error:"Unreadable"}:{ok:true,slots};
+    if(m.type==="monitorClose")return {ok:true,slots};if(m.type==="monitorVerifyClosed")return {ok:true};return {ok:false,error:"Unexpected action"};
+  },onRemoved:{addListener:()=>{}},onUpdated:{addListener:()=>{}}},
+  alarms:{create:async(name,spec)=>alarms.set(name,spec.when),clear:async name=>alarms.delete(name),onAlarm:{addListener:f=>alarmListener=f}}};
+ const ctx={chrome,allowed:u=>u===tab.url,validate:rows=>rows,firstDeadlines:()=>[],dueIndices:()=>[],Date:{now:()=>now},crypto:{randomUUID:()=>"worker-monitor"},setTimeout:(f,ms)=>setTimeout(f,ms<2000?0:ms),clearTimeout};
+ vm.runInNewContext(source("worker.js").replace(/^import .*?;\n/,""),ctx);
+ const send=m=>new Promise(resolve=>listener(m,{id:"test",url:"ext:popup.html"},resolve));
+ return {send,session,local,alarms,messages,tab,setActive:v=>tab.active=v,advance:ms=>{now+=ms}};
+}
+const monitorStart={type:"monitorStart",confirmed:true,minutes:20,tabId:1};
+test("worker schedules first inventory check exactly 20 minutes after start",async()=>{
+ const f=workerFixture();assert.equal((await f.send(monitorStart)).ok,true);assert.equal(f.alarms.get("flyff-inventory"),1300000);assert.equal(f.session.monitor.minutes,20);assert.deepEqual(f.messages,["monitorProbe"]);
+});
+test("partial inventory opens, reads, closes and schedules another check; no sale or teleport",async()=>{
+ const f=workerFixture();await f.send(monitorStart);f.advance(1200000);
+ assert.equal((await f.send({type:"monitorNow"})).ok,true);
+ assert.deepEqual(f.messages,["monitorProbe","monitorOpen","monitorRead","monitorClose","monitorVerifyClosed"]);
+ assert.equal(f.session.monitorResult.slots.occupied,239);assert.equal(f.alarms.get("flyff-inventory"),2500000);
+});
+test("full inventory stops schedule and Zephyron buffs without auto sell or closing full inventory",async()=>{
+ const f=workerFixture({occupied:240,run:{tabId:1,rows:[{enabled:true,key:"1"}]}});await f.send(monitorStart);
+ assert.equal((await f.send({type:"monitorNow"})).ok,true);
+ assert.deepEqual(f.messages,["monitorProbe","monitorOpen","monitorRead"]);assert.equal(f.session.monitor,undefined);assert.equal(f.session.run,undefined);assert.match(f.session.monitorResult.status,/FULL/);assert.equal(f.alarms.has("flyff-inventory"),false);
+});
+test("already open inventory is read but never closed by monitor",async()=>{
+ const f=workerFixture({alreadyOpen:true});await f.send(monitorStart);assert.equal((await f.send({type:"monitorNow"})).ok,true);
+ assert.deepEqual(f.messages,["monitorProbe","monitorOpen"]);assert.equal(f.session.monitorResult.slots.occupied,239);
+});
+test("inactive tab skipped without input; monitor can be stopped",async()=>{
+ const f=workerFixture();await f.send(monitorStart);f.setActive(false);assert.equal((await f.send({type:"monitorNow"})).ok,true);
+ assert.deepEqual(f.messages,["monitorProbe"]);assert.match(f.session.monitorResult.status,/Skipped/);
+ assert.equal((await f.send({type:"monitorStop"})).ok,true);assert.equal(f.session.monitor,undefined);assert.equal(f.alarms.has("flyff-inventory"),false);
+});
+test("unreadable inventory stops monitor rather than retry or sell",async()=>{
+ const f=workerFixture({readError:true});await f.send(monitorStart);assert.equal((await f.send({type:"monitorNow"})).ok,false);
+ assert.deepEqual(f.messages,["monitorProbe","monitorOpen","monitorRead"]);assert.equal(f.session.monitor,undefined);assert.match(f.session.monitorResult.status,/Unreadable/);
+});
+test("monitor start rejects unconfirmed key, invalid interval and conflicting key 7 buff",async()=>{
+ for(const req of [{...monitorStart,confirmed:false},{...monitorStart,minutes:0}]){
+  const f=workerFixture();assert.equal((await f.send(req)).ok,false);assert.equal(f.session.monitor,undefined);
+ }
+ const f=workerFixture({run:{tabId:1,rows:[{enabled:true,key:"7"}]}});assert.equal((await f.send(monitorStart)).ok,false);
+});
+test("monitor closes only the inventory it opened and verifies closed state",async()=>{
+ const f=fixture({monitor});
+ const original={...f.document};
+ await f.send(monitorMessage("monitorOpen"));
+ const tree=merchantTree({inventoryOnly:true,inventory:true,saleStats:true,slotText:"239 / 240 slots (40 locked)"});
+ Object.assign(f.document,tree.document);
+ assert.equal((await f.send(monitorMessage("monitorRead"))).slots.occupied,239);
+ assert.equal((await f.send(monitorMessage("monitorClose"))).ok,true);
+ assert.deepEqual(f.events,[["keydown","7","Digit7"],["keyup","7","Digit7"],["keydown","7","Digit7"],["keyup","7","Digit7"]]);
+ assert.equal((await f.send(monitorMessage("monitorVerifyClosed"))).ok,false);
+ Object.assign(f.document,original);assert.equal((await f.send(monitorMessage("monitorVerifyClosed"))).ok,true);
+});
+test("inventory that fills between read and close is left open",async()=>{
+ const f=fixture({monitor});await f.send(monitorMessage("monitorOpen"));
+ const tree=merchantTree({inventoryOnly:true,inventory:true,saleStats:true,slotText:"239 / 240 slots (40 locked)"});
+ Object.assign(f.document,tree.document);
+ assert.equal((await f.send(monitorMessage("monitorRead"))).slots.occupied,239);
+ tree.slots.text="240 / 240 slots (40 locked)";
+ const result=await f.send(monitorMessage("monitorClose"));assert.equal(result.full,true);assert.equal(result.slots.occupied,240);assert.equal(f.events.length,2);
 });
