@@ -8,7 +8,7 @@ function fixture({title="Zephyron - Echoes of Madrigal",visibility="visible",url
  const canvas={dispatchEvent:e=>events.push([e.type,e.key,e.code])};
  const nodes=labels.map(val=>({getBoundingClientRect:()=>({width:10,height:10,bottom:10,right:10,top:0,left:0}),getAttribute:()=>null,childElementCount:0,textContent:val}));
  const document={title,visibilityState:visibility,activeElement:{matches:()=>editable},querySelector:()=>canvas,querySelectorAll:()=>nodes,...tree?.document};
- const ctx={document,location:new URL(url),crypto:{randomUUID:()=>"nonce"},Date:{now:()=>now},innerWidth:1000,innerHeight:1000,getComputedStyle:()=>({visibility:"visible",opacity:"1",display:"block",pointerEvents:"auto"}),KeyboardEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},chrome:{runtime:{id:"test",onMessage:{addListener:f=>listener=f}},storage:{session:{get:async()=>({run})}}}};
+ const ctx={document,HTMLInputElement:tree?.InputElement,Event:class{constructor(type,init){this.type=type;Object.assign(this,init);}},location:new URL(url),crypto:{randomUUID:()=>"nonce"},Date:{now:()=>now},innerWidth:1000,innerHeight:1000,getComputedStyle:()=>({visibility:"visible",opacity:"1",display:"block",pointerEvents:"auto"}),KeyboardEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},chrome:{runtime:{id:"test",onMessage:{addListener:f=>listener=f}},storage:{session:{get:async()=>({run})}}}};
  vm.runInNewContext(source("pilot-probe.js"),ctx);
  const send=(m,id="test")=>new Promise(resolve=>{if(listener(m,{id},resolve)!==true)resolve(undefined);});
  return {send,events,document,advance:ms=>{now+=ms}};
@@ -35,7 +35,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.1");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.3.2");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -89,4 +89,62 @@ test("fee changed after inspection fails closed",async()=>{
 test("expired travel authorization cannot click",async()=>{
  const {tree,send,advance}=teleFixture({destination:"Darkon 2"});assert.equal((await send(inspect)).probe.canTravel,true);
  advance(31000);assert.equal((await send({...travelTown,expires:140000})).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+
+const mapAction={...menu,type:"pilotMap"},searchAction={...menu,type:"pilotSearchBolpor"},routeAction={...menu,type:"pilotRouteBolpor"},stopAction={...menu,type:"pilotStopRoute"};
+function mapTree({query="Bolpor",distance=70,flag="",duplicate=false,kind="Shop",otherFocus=false}={}){
+ let counter=0,clicks=[],events=[],all=[];
+ class InputElement {
+   constructor(){this._value=query;}
+   get value(){return this._value;}
+   set value(v){this._value=v;}
+ }
+ function node(tag,text="",children=[],base={}){
+  const x=10+counter++*15,n=base;
+  Object.assign(n,{tagName:tag.toUpperCase(),text,children,parentElement:null,disabled:false,
+    getBoundingClientRect:()=>({width:8,height:8,left:x,right:x+8,top:10,bottom:18}),
+    getAttribute:()=>null,matches:q=>q.includes(tag),
+    querySelectorAll(q){const all=this.children.flatMap(c=>[c,...c.querySelectorAll("*")]);return q==="input"?all.filter(c=>c.tagName==="INPUT"):all.filter(c=>q==="*"||c.tagName!=="INPUT");},
+    contains(el){return this===el||this.querySelectorAll("*").includes(el);},
+    closest(){for(let a=this;a;a=a.parentElement)if(a.tagName==="BUTTON")return a;return null;},
+    click(){clicks.push(this.textContent);},dispatchEvent(e){events.push(e.type);}
+  });
+  Object.defineProperties(n,{textContent:{get(){return this.children.length?this.children.map(c=>c.textContent).join(" "):this.text;}},childElementCount:{get(){return this.children.length;}}});
+  children.forEach(c=>c.parentElement=n);all.push(n);return n;
+ }
+ const input=node("input","",[],new InputElement());input.type="text";
+ const name=node("span","Bolpor"),dist=node("small",kind+", "+distance+" m"),row=node("div","",[name,dist]);
+ const flagNode=node("span",flag);
+ const panel=node("div","",[node("h1","World Map"),node("span","Search"),input,row,...(duplicate?[node("span","Bolpor")]:[]),node("span","Legend"),node("button","Find me"),flagNode,node("button","Stop")]);
+ const body=node("body","",[panel]);
+ const document={body,documentElement:{},activeElement:otherFocus?{matches:()=>true}:input,querySelectorAll:q=>body.querySelectorAll(q),elementFromPoint:(x,y)=>all.find(n=>{const r=n.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})};
+ return {document,InputElement,input,clicks,events,flagNode,dist};
+}
+function mapFixture(opts={}){const tree=mapTree(opts);return {tree,...fixture({tree})};}
+test("M opens map once from inspected clear game state",async()=>{
+ const f=fixture();assert.equal((await f.send(inspect)).probe.canOpenMap,true);assert.equal((await f.send(mapAction)).ok,true);
+ assert.deepEqual(f.events,[["keydown","m","KeyM"],["keyup","m","KeyM"]]);assert.equal((await f.send(mapAction)).ok,false);
+});
+test("verified map input receives only Bolpor and a normal input event",async()=>{
+ const {tree,send}=mapFixture({query:""});const r=await send(inspect);assert.equal(r.probe.canSearch,true);assert.equal(r.probe.canRoute,false);
+ assert.equal((await send(searchAction)).ok,true);assert.equal(tree.input.value,"Bolpor");assert.deepEqual(tree.events,["input"]);assert.equal((await send(routeAction)).ok,false);
+});
+test("verified nearby Bolpor shop result clicked once only after inspection",async()=>{
+ const {tree,send}=mapFixture();const r=await send(inspect);assert.equal(r.probe.canRoute,true);assert.equal(r.probe.distance,70);
+ assert.equal((await send(routeAction)).ok,true);assert.deepEqual(tree.clicks,["Bolpor"]);assert.equal((await send(routeAction)).ok,false);
+});
+for(const opts of [{distance:250},{duplicate:true},{kind:"Monster"},{otherFocus:true},{query:"Other"},{flag:"Flag: 1000, 2000 70 m away"},{flag:"Flag: unreadable"},{distance:4}])test("map route blocked: "+JSON.stringify(opts),async()=>{
+ const {tree,send}=mapFixture(opts);const r=await send(inspect);assert.equal(r.probe.canRoute,false);assert.equal((await send(routeAction)).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+test("Bolpor flag observed; stop allowed but duplicate navigation blocked",async()=>{
+ const {tree,send}=mapFixture({flag:"Flag: 3832, 4357 70 m away"});const r=await send(inspect);
+ assert.equal(r.probe.flag,"Bolpor flag");assert.equal(r.probe.canStopRoute,true);assert.equal(r.probe.canRoute,false);
+ assert.equal((await send(stopAction)).ok,true);assert.deepEqual(tree.clicks,["Stop"]);
+});
+test("changed shop distance or flag prevents stale route click",async()=>{
+ const {tree,send}=mapFixture();assert.equal((await send(inspect)).probe.canRoute,true);tree.flagNode.text="Flag: 1111, 2222 10 m away";
+ assert.equal((await send(routeAction)).ok,false);assert.deepEqual(tree.clicks,[]);
+});
+test("map distance within five metres reports nearby, not confirmed arrival",async()=>{
+ const {send}=mapFixture({distance:4});const r=await send(inspect);assert.equal(r.probe.nearby,true);assert.equal(r.probe.canRoute,false);
 });
