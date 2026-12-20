@@ -7,8 +7,8 @@ function fixture({title="Zephyron - Echoes of Madrigal",visibility="visible",url
  let listener,events=[],now=100000;
  const canvas={dispatchEvent:e=>events.push([e.type,e.key,e.code])};
  const nodes=labels.map(val=>({getBoundingClientRect:()=>({width:10,height:10,bottom:10,right:10,top:0,left:0}),getAttribute:()=>null,childElementCount:0,textContent:val}));
- const document={title,visibilityState:visibility,activeElement:{matches:()=>editable},querySelector:()=>canvas,querySelectorAll:()=>nodes,...tree?.document};
- const ctx={document,HTMLInputElement:tree?.InputElement,Event:class{constructor(type,init){this.type=type;Object.assign(this,init);}},location:new URL(url),crypto:{randomUUID:()=>"nonce"},Date:{now:()=>now},innerWidth:1000,innerHeight:1000,getComputedStyle:()=>({visibility:"visible",opacity:"1",display:"block",pointerEvents:"auto"}),KeyboardEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},chrome:{runtime:{id:"test",onMessage:{addListener:f=>listener=f}},storage:{session:{get:async()=>({run})}}}};
+ const document={elementFromPoint:()=>canvas,title,visibilityState:visibility,activeElement:{matches:()=>editable},querySelector:()=>canvas,querySelectorAll:()=>nodes,...tree?.document};
+ const ctx={document,window:{},PointerEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},MouseEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},HTMLInputElement:tree?.InputElement,Event:class{constructor(type,init){this.type=type;Object.assign(this,init);}},location:new URL(url),crypto:{randomUUID:()=>"nonce"},Date:{now:()=>now},innerWidth:1000,innerHeight:1000,getComputedStyle:()=>({visibility:"visible",opacity:"1",display:"block",pointerEvents:"auto"}),KeyboardEvent:class{constructor(type,init){Object.assign(this,init);this.type=type;}},chrome:{runtime:{id:"test",onMessage:{addListener:f=>listener=f}},storage:{session:{get:async()=>({run})}}}};
  vm.runInNewContext(source("pilot-probe.js"),ctx);
  const send=(m,id="test")=>new Promise(resolve=>{if(listener(m,{id},resolve)!==true)resolve(undefined);});
  return {send,events,document,advance:ms=>{now+=ms}};
@@ -35,7 +35,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.4.0");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.4.1");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -373,4 +373,36 @@ test("opening Auto Hunt is blocked if its panel or a map is open",async()=>{
 test("start cannot act on a stale inspect or non-Zephyron tab",async()=>{
  const f=huntFixture();await f.send(inspect);f.advance(31000);assert.equal((await f.send({...startHunt,expires:140000})).ok,false);
  const g=huntFixture();await g.send(inspect);g.document.title="Other - Echoes of Madrigal";assert.equal((await g.send(startHunt)).ok,false);assert.deepEqual(g.tree.clicks,[]);
+});
+
+const captureNpc={...menu,type:"pilotCaptureNpc",npcConfirmed:true};
+const clickNpc={type:"pilotClickNpc",captureToken:"nonce",expires:110000,npcConfirmed:true,x:0.52,y:0.47};
+test("NPC pilot captures only after confirmation and dispatches one ordinary click sequence",async()=>{
+ const f=fixture();await f.send(inspect);
+ assert.equal((await f.send({...captureNpc,npcConfirmed:false})).ok,false);assert.equal(f.events.length,0);
+ await f.send(inspect);
+ const r=await f.send(captureNpc);assert.equal(r.ok,true);assert.equal(r.capture.width,1000);assert.equal(f.events.length,0);
+ assert.equal((await f.send(clickNpc)).ok,true);
+ assert.deepEqual(f.events.map(x=>x[0]),["pointerdown","mousedown","pointerup","mouseup","click"]);
+ assert.equal((await f.send(clickNpc)).ok,false);assert.equal(f.events.length,5);
+ assert.equal((await f.send(inspect)).probe.canCaptureNpc,false);
+});
+for(const changes of [{npcConfirmed:false},{captureToken:"wrong"},{x:-0.1},{y:1},{x:null},{expires:99000},{expires:undefined}])test("NPC click rejects invalid or unconfirmed selection "+JSON.stringify(changes),async()=>{
+ const f=fixture();await f.send(inspect);await f.send(captureNpc);
+ assert.equal((await f.send({...clickNpc,...changes})).ok,false);assert.equal(f.events.length,0);
+});
+test("NPC click rejects non-canvas hit, changed tab or expired capture",async()=>{
+ for(const change of [f=>{f.document.elementFromPoint=()=>({});},f=>{f.document.title="Other - Echoes of Madrigal";},f=>f.advance(21000),f=>{f.document.visibilityState="hidden";}]){
+  const f=fixture();await f.send(inspect);await f.send(captureNpc);change(f);
+  assert.equal((await f.send({...clickNpc,expires:140000})).ok,false);assert.equal(f.events.length,0);
+ }
+});
+test("NPC capture rejects dialogs, active input, running buffs",async()=>{
+ for(const options of [{labels:["World Map"]},{labels:["Shop"]},{editable:true},{run:{token:"running"}}]){
+  const f=fixture(options);await f.send(inspect);assert.equal((await f.send(captureNpc)).ok,false);assert.equal(f.events.length,0);
+ }
+});
+test("NPC capture is invalidated by a later inspection",async()=>{
+ const f=fixture();await f.send(inspect);await f.send(captureNpc);await f.send(inspect);
+ assert.equal((await f.send(clickNpc)).ok,false);assert.equal(f.events.length,0);
 });
