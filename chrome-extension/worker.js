@@ -259,7 +259,12 @@ async function cycleTick(){
      if(Math.abs((bitmap.width/bitmap.height)/(p.viewport.width/p.viewport.height)-1)>.02){bitmap.close();throw Error("NPC viewport changed.");}
      const canvas=new OffscreenCanvas(size.width,size.height),ctx=canvas.getContext("2d");ctx.drawImage(bitmap,0,0,size.width,size.height);bitmap.close();
      const match=findTemplate(ctx.getImageData(0,0,size.width,size.height),bolporTemplate);
-     if(!match.ok)throw Error("Bolpor recognition: "+match.reason);
+     if(!match.ok){
+      // No click has been dispatched. Preserve the arrival checkpoint for explicit recovery.
+      c.paused=true;c.phase="npcRecovery";c.phaseAt=Date.now();
+      await still();await chrome.storage.session.set({cycle:c,cycleResult:{status:"Paused: Bolpor recognition: "+match.reason+" Adjust camera so Bolpor is fully visible, or open his dialogue manually, then Resume cycle. Do not move away or sell manually.",phase:c.phase,sale:c.sale??null}});
+      await chrome.alarms.clear(CYCLE_ALARM);return;
+     }
      extra={...extra,x:match.x,y:match.y,...p.viewport};
     }
     if(d.action==="sellJunk")extra.baseline=p.saleStats;
