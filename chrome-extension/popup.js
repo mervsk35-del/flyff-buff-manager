@@ -1,7 +1,7 @@
 import {defaults,allowed,validate} from "./core.mjs";
 const $=id=>document.getElementById(id);
 const rows=$("rows");
-let activeTab, controls=[],pending=false,pilotPending=false,pilotNonce=null,pilotPermissions={};
+let activeTab, controls=[],pending=false,pilotPending=false,pilotNonce=null,pilotPermissions={},npcCapture=null;
 function element(tag,props={}) {return Object.assign(document.createElement(tag),props);}
 function paint(data) {
   rows.replaceChildren(); controls=[];
@@ -36,6 +36,8 @@ async function refresh(){
   $("returnAzria").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.canReturnAzria||!$("azriaConfirmed").checked||!allowed(activeTab?.url);
   for(const [id,key] of [["searchFarm","canFarmSearch"],["routeFarm","canFarmRoute"]])$(id).disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions[key]||!$("farmConfirmed").checked||!allowed(activeTab?.url);
   for(const [id,key] of [["openHunt","canOpenHunt"],["startHunt","canStartHunt"]])$(id).disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions[key]||!$("huntConfirmed").checked||!allowed(activeTab?.url);
+  $("captureNpc").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.canCaptureNpc||!$("npcConfirmed").checked||!!npcCapture||!allowed(activeTab?.url);
+  if(npcCapture&&(run||Date.now()>npcCapture.deadline||!$("npcConfirmed").checked))clearNpc("Preview expired or cancelled. Capture again.");
   if(run)pilotNonce=null;$("stop").disabled=!run||pending;$("save").disabled=!!run||pending;$("immediate").disabled=!!run||pending;
   controls.forEach((c,i)=>{for(const k of ["enabled","name","key","minutes","seconds","delay"])c[k].disabled=!!run||pending;const d=run?.deadlines[i];c.countdown.textContent=d==null?"":("Next: "+Math.ceil(Math.max(0,d-Date.now())/1000)+" s (estimate)");});
   $("history").textContent=history.slice(-8).map(x=>new Date(x.at).toLocaleTimeString()+"  "+x.msg).join("\n")||"No activity yet.";
@@ -51,8 +53,41 @@ async function action(type) {
   }catch(e){msg(e.message,true);}
   finally{pending=false;await refresh();}
 }
+function clearNpc(message=""){
+  npcCapture=null;$("npcPreview").hidden=true;$("npcImage").removeAttribute("src");if(message)$("npcSummary").textContent=message;
+}
+async function captureNpc(){
+  if(pending||pilotPending||!pilotNonce||npcCapture)return;
+  const nonce=pilotNonce;pilotNonce=null;pilotPending=true;
+  try{
+    await refresh();
+    const r=await chrome.runtime.sendMessage({type:"pilotCaptureNpc",tabId:activeTab?.id,nonce,npcConfirmed:$("npcConfirmed").checked});
+    if(!r?.ok||!r.capture||!r.image?.startsWith("data:image/png;base64,"))throw Error(r?.error||"Capture unavailable.");
+    npcCapture=r.capture;
+    $("npcImage").src=r.image;$("npcPreview").hidden=false;
+    $("npcSummary").textContent="Select Bolpor in the preview within 20 seconds.";
+  }catch(e){clearNpc("Stopped: "+e.message);}
+  finally{pilotPending=false;await refresh();}
+}
+async function clickNpc(e){
+  if(!npcCapture||pending||pilotPending||!e.isTrusted)return;
+  const c=npcCapture,r=$("npcImage").getBoundingClientRect();
+  const ratio=$("npcImage").naturalWidth/$("npcImage").naturalHeight;
+  const expected=c.width/c.height;
+  if(!Number.isFinite(ratio)||Math.abs(ratio/expected-1)>0.02){clearNpc("Capture and viewport dimensions differ. No click sent.");return;}
+  const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+  clearNpc();pilotPending=true;
+  try{
+    await refresh();
+    const result=await chrome.runtime.sendMessage({type:"pilotClickNpc",tabId:activeTab?.id,captureToken:c.token,x,y,npcConfirmed:$("npcConfirmed").checked});
+    if(!result?.ok)throw Error(result?.error||"NPC test unavailable.");
+    $("npcSummary").textContent="Sent one ordinary canvas click sequence. Inspect again to check for Bolpor dialogue. No automatic retry.";
+  }catch(e){$("npcSummary").textContent="Stopped: "+e.message;}
+  finally{$("npcConfirmed").checked=false;pilotPending=false;await refresh();}
+}
 async function pilotAction(type){
   if(pending||pilotPending)return;
+  clearNpc();
   if(type!=="pilotInspect"&&!pilotNonce)return;
   pilotPending=true;
   const nonce=pilotNonce;
@@ -63,6 +98,7 @@ async function pilotAction(type){
     if(!result?.ok)throw Error(result?.error||"Live test unavailable.");
     if(type==="pilotInspect"){pilotPermissions=result.probe||{};if(pilotPermissions.ready||pilotPermissions.canSelect||pilotPermissions.canTravel||pilotPermissions.canOpenMap||pilotPermissions.canSearch||pilotPermissions.canRoute||pilotPermissions.canStopRoute||pilotPermissions.canTrade||pilotPermissions.canSell||pilotPermissions.canReturnAzria||pilotPermissions.canFarmSearch||pilotPermissions.canFarmRoute||pilotPermissions.canOpenHunt||pilotPermissions.canStartHunt)pilotNonce=result.probe.nonce;}
     const fp=result.probe;
+    if(type==="pilotInspect")$("npcSummary").textContent=fp?.bolporDialog?"Bolpor dialogue verified. Trade is a separate test.":fp?.npcAttempt?"Canvas click attempted; dialogue not verified. No repeat on this page.":"";
     $("huntSummary").textContent=type==="pilotOpenHunt"?"Sent key 6 once. Inspect the menu again.":type==="pilotStartHunt"?"Clicked the stopped Auto Hunt panel Start once. Inspect again to verify actual status; no retry.":fp?.huntPanel?(fp.huntStatus==="fighting ghost king"?"Verified: Fighting Ghost of the Forgotten King.":fp.huntStatus==="running or paused"?"Pause and Stop controls visible; exact target or running state not verified.":fp.huntStatus==="stopped"?"Stopped Auto Hunt panel verified. "+(fp.canStartHunt?"Start available after confirmation.":"No further start attempt available."):"Auto Hunt panel detected; scroll to the top and inspect again."):"";
     if(type==="pilotStartHunt")$("huntConfirmed").checked=false;
     $("farmSummary").textContent=type==="pilotSearchFarm"?"Entered the full Ghost of the Forgotten King name. Inspect again.":type==="pilotRouteFarm"?"Clicked the normal level 113 monster result once. Inspect again and observe movement. No auto retry.":fp?.farmDistance!=null?("Ghost of the Forgotten King (Lv.113): "+fp.farmDistance+" m. "+(fp.farmNearby?"Within 5 m with no flag; verify arrival visually.":fp.farmRouteAttempt?"Route previously requested; monitor in game.":fp.canFarmRoute?"Walk test available.":"No safe route action.")):fp?.map?"Search for the exact level 113 monster.":"";
@@ -95,6 +131,10 @@ async function pilotAction(type){
   $("sellJunk").onclick=()=>pilotAction("pilotSellJunk");
   $("azriaConfirmed").onchange=()=>refresh();
   $("returnAzria").onclick=()=>pilotAction("pilotReturnAzria");
+  $("npcConfirmed").onchange=()=>refresh();
+  $("captureNpc").onclick=captureNpc;
+  $("npcImage").onclick=clickNpc;
+  $("cancelNpc").onclick=()=>{clearNpc("Preview discarded. Inspect before capturing again.");refresh();};
   $("huntConfirmed").onchange=()=>refresh();
   $("openHunt").onclick=()=>pilotAction("pilotOpenHunt");
   $("startHunt").onclick=()=>pilotAction("pilotStartHunt");
