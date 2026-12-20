@@ -68,7 +68,7 @@
     return {select:!verified&&clickable(rowLabels[0])?rowLabels[0]:null,travel:verified&&clickable(travel)?travel:null,detailVerified:verified};
   }
   function navigationControls(visibleLabels,active,cycle=false){
-    const none={search:null,route:null,stop:null,distance:null,flag:"unverified",nearby:false,map:false,farmSearch:null,farmRoute:null,farmDistance:null,farmNearby:false};
+    const none={search:null,route:null,stop:null,distance:null,flag:"unverified",nearby:false,map:false,farmSearch:null,farmRoute:null,farmDistance:null,farmNearby:false,flagDistance:null,clearStale:null};
     if(!visibleLabels.includes("World Map"))return none;
     const titles=exact(document,"World Map");
     if(titles.length!==1)return none;
@@ -81,14 +81,23 @@
     if(active!==input&&(active?.matches("input,textarea,select,[contenteditable]")||active?.isContentEditable||active?.tagName==="IFRAME"))return none;
     const flagNodes=[...panel.querySelectorAll("button,[role=button],span,div,p,small,strong,label")].filter(n=>visible(n)&&/\bflag\s*:/.test(norm(n.textContent)));
     const flagTexts=flagNodes.filter(n=>!flagNodes.some(other=>other!==n&&n.contains(other))).map(n=>norm(n.textContent));
-    const flagMatch=flagTexts.length===1?flagTexts[0].match(/^flag:\s*(\d+)\s*,\s*(\d+)\s+(\d+(?:\.\d+)?)\s*m\s*away$/):null;
+    // A prior route can survive a teleport; recognize the complete flag line
+    // even when the label and values are split into nested DOM elements.
+    const flagPattern=/^flag:\s*(\d+)\s*,\s*(\d+)\s+([\d,]+(?:\.\d+)?)\s*m\s*away(?:\s*\(walking\))?$/;
+    const flagMatches=flagNodes.map(n=>norm(n.textContent).match(flagPattern)).filter(Boolean);
+    const flagSignatures=unique(flagMatches.map(m=>[m[1],m[2],m[3].replaceAll(",","")].join(",")));
+    const flagMatch=flagSignatures.length===1?flagMatches[0]:null;
+    const flagDistance=flagMatch?Number(flagMatch[3].replaceAll(",","")):null;
     const targetFlag=!!flagMatch&&Number(flagMatch[1])===3832&&Number(flagMatch[2])===4357;
     const flag=targetFlag?"Bolpor flag":flagTexts.length?"other or unreadable flag":"no flag";
     const stops=unique(exact(panel,"Stop").map(n=>n.closest("button,[role=button]")).filter(Boolean));
     const stop=targetFlag&&stops.length===1&&clickable(stops[0])?stops[0]:null;
+    // Only the integrated cycle after a teleport can clear a verified remote
+    // flag. Local/ambiguous routes are not interrupted automatically.
+    const clearStale=cycle&&Number.isFinite(flagDistance)&&flagDistance>2000&&stops.length===1&&clickable(stops[0])?stops[0]:null;
     const farmName="Ghost of the Forgotten King";
     const farmQuery=norm(farmName);
-    const result={...none,map:true,panel,flag,stop,search:norm(input.value)!=="bolpor"&&flag==="no flag"&&!input.readOnly?input:null,
+    const result={...none,map:true,panel,flag,stop,flagDistance,clearStale,search:norm(input.value)!=="bolpor"&&flag==="no flag"&&!input.readOnly?input:null,
       farmSearch:norm(input.value)!==farmQuery&&flag==="no flag"&&!input.readOnly?input:null};
     // Use the exact ordinary level-113 monster search result, never a giant, prince,
     // map pixel, or cursor coordinate. A distance is evidence of proximity only.
@@ -253,7 +262,7 @@
     const nav=navigationControls(probe.labels,active,true),merchant=merchantControls(probe.labels,unsafe);
     const hunt=huntControls(unsafe,other,true),sale=saleControls(merchant,unsafe,probe.labels,true);
     const slots=inventorySlots(merchant.inventoryPanel);
-    return {probe:{...probe,unsafe,slots,canStopHunt:!!hunt.stop,canStartHunt:!!hunt.start,canCloseHunt:!!closeControl(hunt.root),canCloseShop:!!closeControl(merchant.shopPanel),canCloseInventory:!!inventoryCloseControl(merchant.inventoryPanel),canCloseMap:!!closeControl(nav.panel),canFarmRoute:!!nav.farmRoute,canSell:!!sale.button,saleStats:sale.stats,saleReport:saleReport(sale.stats),viewport:{width:innerWidth,height:innerHeight}},nav,merchant,hunt,sale};
+    return {probe:{...probe,unsafe,slots,canStopHunt:!!hunt.stop,canStartHunt:!!hunt.start,canCloseHunt:!!closeControl(hunt.root),canCloseShop:!!closeControl(merchant.shopPanel),canCloseInventory:!!inventoryCloseControl(merchant.inventoryPanel),canCloseMap:!!closeControl(nav.panel),flagDistance:nav.flagDistance,canClearStaleRoute:!!nav.clearStale,canFarmRoute:!!nav.farmRoute,canSell:!!sale.button,saleStats:sale.stats,saleReport:saleReport(sale.stats),viewport:{width:innerWidth,height:innerHeight}},nav,merchant,hunt,sale};
   }
   async function cycleCommand(m){
     if(m.nonce!==nonce||!Number.isFinite(m.expires)||Date.now()>m.expires)throw Error("Cycle authorization expired or game page changed.");
@@ -277,6 +286,7 @@
       case "selectDarkon":if(!p.canSelect)throw Error("Darkon selection not verified.");choose(teleportControls(p.labels).select);break;
       case "travelDarkon":if(!p.canTravel)throw Error("Free Darkon travel not verified.");choose(teleportControls(p.labels).travel);break;
       case "openTownMap":case "openFarmMap":clean();key="m";code="KeyM";break;
+      case "clearTownRoute":case "clearFarmRoute":if(!nav.clearStale||!(nav.flagDistance>2000))throw Error("Remote stale route no longer verified.");choose(nav.clearStale);break;
       case "searchBolpor":choose(nav.search);search="Bolpor";break;
       case "routeBolpor":choose(nav.route);break;
       case "closeTownMap":if(!nav.nearby||nav.flag!=="no flag")throw Error("Bolpor arrival not verified.");choose(closeControl(nav.panel));break;
