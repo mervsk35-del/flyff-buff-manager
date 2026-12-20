@@ -20,6 +20,7 @@ export function decideCycle(phase,p){
   case "townRoute":return p.nearby&&p.flag==="no flag"?next("townClose"):p.distance>200?halt("Bolpor is not within the expected Darkon 2 proximity."):p.canRoute?action("routeBolpor","townArrive"):wait();
   case "townArrive":return p.nearby&&p.flag==="no flag"?next("townClose"):wait();
   case "townClose":return p.nearby&&p.flag==="no flag"?(p.canCloseMap?action("closeTownMap","npc"):pause("Bolpor nearby. Close World Map manually, then Resume.","npc")):wait();
+  case "npcRecovery":return p.canTrade&&p.bolporDialog&&!p.unsafe?next("trade"):p.ready?next("npc"):wait();
   case "npc":return p.ready?action("interactBolpor","trade"):wait();
   case "trade":return p.canTrade?action("openTrade","sell"):wait();
   case "sell":return p.bolporShop&&p.inventoryVerified&&p.slots&&p.slots.occupied!==p.slots.capacity?halt("Inventory is not full. Nothing sold."):p.canSell&&p.saleStats&&p.saleStats.occupied===p.saleStats.capacity?action("sellJunk","verifySale"):wait();
