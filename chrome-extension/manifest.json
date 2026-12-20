@@ -1,14 +1,32 @@
 {
   "manifest_version": 3,
-  "name": "Flyff Buff Manager — Browser Beta",
-  "version": "1.2.0",
-  "description": "Experimental, locally configured buff timers for Echoes of Madrigal.",
-  "permissions": ["storage", "alarms", "activeTab"],
-  "background": {"service_worker": "worker.js", "type": "module"},
-  "action": {"default_title": "Flyff Buff Manager", "default_popup": "popup.html"},
-  "content_scripts": [{
-    "matches": ["https://echoesofmadrigal.com/play/next", "https://echoesofmadrigal.com/play/next/*"],
-    "js": ["page.js"],
-    "run_at": "document_idle"
-  }]
+  "name": "Flyff Buff Manager \u2014 Zephyron Pilot",
+  "version": "1.3.0",
+  "description": "Buff manager with an offline Auto Sell simulator and supervised Zephyron-only live menu check.",
+  "permissions": [
+    "storage",
+    "alarms",
+    "activeTab"
+  ],
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Flyff Buff Manager",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://echoesofmadrigal.com/play/next",
+        "https://echoesofmadrigal.com/play/next/*"
+      ],
+      "js": [
+        "page.js",
+        "pilot-probe.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
 }
