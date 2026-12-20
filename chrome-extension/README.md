@@ -135,3 +135,8 @@ The visible Inventory shortcut label alone does not prove that the inventory pan
 ### v1.5.2 — actual inventory Close control
 
 Key 7 opens the inventory but does not toggle it closed in the live client. The partial-inventory monitor, full-inventory cycle start, and post-sale closure now click the unique native Close control scoped to the verified Zephyron inventory panel. The monitor still verifies that the panel disappeared and stops if the control is missing or ambiguous. The integrated cycle pauses for manual closure at verified full/after-sale checkpoints if the Close control cannot be identified. No second key 7 is sent to close inventory. Full-only sale and all other guards are unchanged. Update in-place to preserve calibration; live Close-button verification is still required.
+
+
+### v1.5.3 — stale World Map route after teleport
+
+The live Darkon 2 test showed a previous Azria route flag still present at 17,917 m. Search intentionally requires no flag, so this prevented the Bolpor search. At the integrated post-teleport town/farm search checkpoints only, the extension now detects one unambiguous remote flag over 2,000 m, verifies the map Stop control, clicks once, then waits for no flag before searching. If Stop cannot be verified, it pauses for manual Stop and Resume. Local/unknown routes are not automatically cleared. Same strict full-only sale and verified destination checks. Update in-place to preserve calibration; live route clearing remains to be tested.
