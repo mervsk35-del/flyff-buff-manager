@@ -10,7 +10,7 @@
 </style>
 </head>
 <body>
-<header><div class="eyebrow">Flyff Buff Manager · Pilot 0.2.0</div><h1>Zephyron's Auto Sell test</h1><div class="muted">Azria → Darkon 2 → Bolpor → Azria</div></header>
+<header><div class="eyebrow">Flyff Buff Manager · Pilot 0.2.1</div><h1>Zephyron's Auto Sell test</h1><div class="muted">Azria → Darkon 2 → Bolpor → Azria</div></header>
 <div class="notice"><strong>Offline simulation only — server approval pending.</strong> This page has no game access, browser permissions, network requests or real item sales. All inventory and Penya figures are mock data.</div>
 <div class="metrics">
 <div class="metric"><small>Simulated inventory</small><strong id="inventory">—</strong><div class="bar"><i id="fill"></i></div></div>
@@ -20,8 +20,8 @@
 <div class="layout">
 <section class="panel">
 <h2>Test configuration</h2>
-<label for="threshold">Sell when usable slots reach (%)</label><input id="threshold" type="number" min="1" max="100" value="80">
-<label for="usage">Occupied slots (out of 200 usable)</label><input id="usage" type="number" min="0" max="200" value="170">
+<label for="threshold">Sell when total slots reach (%)</label><input id="threshold" type="number" min="1" max="100" value="80">
+<label for="usage">Occupied slots (out of 240 total)</label><input id="usage" type="number" min="0" max="240" value="195">
 <label for="scenario">Test scenario</label><select id="scenario"><option value="normal">Successful round trip</option><option value="wrongCharacter">Wrong character</option><option value="teleport">Teleport fails</option><option value="merchant">Bolpor unavailable</option><option value="shop">Wrong shop</option><option value="sale">Sale not confirmed</option><option value="return">Return flight fails</option><option value="hunt">Auto Hunt fails to resume</option><option value="noJunk">No eligible junk</option></select>
 <fieldset><legend>Timing controls (seconds)</legend>
 <div class="timing-grid">
@@ -32,7 +32,7 @@
 <label for="returnTimeout">Return trip timeout<input id="returnTimeout" type="number" min="1" max="120" step="1" value="15"></label>
 <label for="huntTimeout">Auto Hunt restart timeout<input id="huntTimeout" type="number" min="1" max="120" step="1" value="5"></label>
 </div><p class="muted"><small>Fixed mock response times: teleport 2s, merchant 1s, shop 1s, sale verification 2s, return 4s, restart 1s. Shorter timeouts intentionally fail the test.</small></p></fieldset>
-<p class="muted"><small>Mock capacity: 240 slots, 40 locked. Test inventory includes locked junk and unmarked items, neither of which may be sold.</small></p>
+<p class="muted"><small>Mock capacity: 240 slots. Up to 40 occupied items are locked, not extra slots. Locked and unmarked items may not be sold.</small></p>
 <div class="actions"><button class="primary" id="start">Start simulation</button><button id="stop" disabled>Stop</button><button id="reset">Reset</button><button id="loot" disabled>+10 mock junk</button></div>
 <div id="status" class="status" role="status" aria-live="polite">Ready</div><div id="countdown" class="countdown" aria-live="off"></div>
 </section>
@@ -43,10 +43,10 @@
 "use strict";
 const steps = ["Check character and inventory", "Stop Auto Hunt", "Teleport to Darkon 2", "Locate Bolpor", "Verify Bolpor shop", "Sell eligible marked junk", "Verify sale totals", "Return to Azria and farming spot", "Resume Auto Hunt"];
 const pilot = "Zephyron";
-function makeState({usage=170, threshold=80, scenario="normal"}={}) {
-  if (!Number.isInteger(usage)||usage<0||usage>200||!Number.isInteger(threshold)||threshold<1||threshold>100) throw Error("Enter whole numbers within the displayed limits.");
-  const items=Array.from({length:usage},(_,i)=>({id:i,junk:scenario!=="noJunk"&&i%5!==0,locked:i%11===0,price:10000+(i%7)*2000}));
-  return {character:scenario==="wrongCharacter"?"Other character":pilot,scenario,threshold,items,capacity:200,penya:11000000,location:"Azria farming spot",hunt:true,shop:null,stage:0,status:"ready",sold:0,earned:0,receipt:null,logs:[]};
+function makeState({usage=195, threshold=80, scenario="normal"}={}) {
+  if (!Number.isInteger(usage)||usage<0||usage>240||!Number.isInteger(threshold)||threshold<1||threshold>100) throw Error("Enter whole numbers within the displayed limits.");
+  const items=Array.from({length:usage},(_,i)=>({id:i,junk:scenario!=="noJunk"&&i%5!==0,locked:i<40,price:10000+(i%7)*2000}));
+  return {character:scenario==="wrongCharacter"?"Other character":pilot,scenario,threshold,items,capacity:240,penya:11000000,location:"Azria farming spot",hunt:true,shop:null,stage:0,status:"ready",sold:0,earned:0,receipt:null,logs:[]};
 }
 const say=(s,msg)=>{s.logs.push(msg);if(s.logs.length>200)s.logs.shift();};
 function fail(s,msg){s.status="error";say(s,"STOP — "+msg);return s;}
@@ -174,7 +174,7 @@ function newState(){return makeState({usage:$("usage").valueAsNumber,threshold:$
 function tick(){timer=null;if(state.status!=="running")return;const pending=state.pending,status=state.status;timedAdvance(state,performance.now());if(pending!==state.pending||status!==state.status)render();else renderCountdown();if(state.status==="running")timer=setTimeout(tick,100);}
 $("start").onclick=()=>{cancel();try{const candidate=newState(),timing=Object.fromEntries(Object.keys(timingDefaults).map(id=>[id,$(id).valueAsNumber]));beginTimed(candidate,timing,performance.now());state=candidate;render();timer=setTimeout(tick,100);}catch(e){$("status").textContent=e.message;}};
 $("stop").onclick=()=>{cancel();stop(state);render();};
-$("reset").onclick=()=>{cancel();$("threshold").value=80;$("usage").value=170;$("scenario").value="normal";for(const [id,v] of Object.entries(timingDefaults))$(id).value=v;state=makeState();render();};
+$("reset").onclick=()=>{cancel();$("threshold").value=80;$("usage").value=195;$("scenario").value="normal";for(const [id,v] of Object.entries(timingDefaults))$(id).value=v;state=makeState();render();};
 $("loot").onclick=()=>{addMockLoot(state);render();};
 render();
 </script>
