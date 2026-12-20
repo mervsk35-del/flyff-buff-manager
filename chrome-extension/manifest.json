@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Flyff Buff Manager \u2014 Zephyron Pilot",
-  "version": "1.4.2",
-  "description": "Buff manager with an offline Auto Sell simulator and supervised Zephyron-only teleport, map navigation, Trade, one supervised junk sale Azria return shortcut, supervised Ghost King map route, supervised Auto Hunt start, and calibrated local Bolpor visual recognition pilot.",
+  "version": "1.4.3",
+  "description": "Buff manager with an offline Auto Sell simulator and supervised Zephyron-only teleport, map navigation, Trade, one supervised junk sale Azria return shortcut, supervised Ghost King map route, supervised Auto Hunt start, calibrated Bolpor visual recognition, and full-only inventory monitoring pilot.",
   "permissions": [
     "storage",
     "alarms",
