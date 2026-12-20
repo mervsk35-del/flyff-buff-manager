@@ -1,7 +1,7 @@
 import {defaults,allowed,validate} from "./core.mjs";
 const $=id=>document.getElementById(id);
 const rows=$("rows");
-let activeTab, controls=[],pending=false;
+let activeTab, controls=[],pending=false,pilotPending=false,pilotNonce=null;
 function element(tag,props={}) {return Object.assign(document.createElement(tag),props);}
 function paint(data) {
   rows.replaceChildren(); controls=[];
@@ -25,12 +25,15 @@ async function refresh(){
   const {run,history=[]}=await chrome.storage.session.get(["run","history"]);
   $("status").textContent=run?"Running":"Stopped";$("status").classList.toggle("running",!!run);
   $("target").textContent=run?"Target: "+run.title:allowed(activeTab?.url)?"Game tab selected":"Open the Echoes of Madrigal play page, then click this extension.";
-  $("start").disabled=!!run||pending||!allowed(activeTab?.url);$("stop").disabled=!run||pending;$("save").disabled=!!run||pending;$("immediate").disabled=!!run||pending;
+  $("start").disabled=!!run||pending||pilotPending||!allowed(activeTab?.url);
+  $("inspect").disabled=!!run||pending||pilotPending||!allowed(activeTab?.url);
+  $("menu").disabled=!!run||pending||pilotPending||!pilotNonce||!allowed(activeTab?.url);
+  if(run)pilotNonce=null;$("stop").disabled=!run||pending;$("save").disabled=!!run||pending;$("immediate").disabled=!!run||pending;
   controls.forEach((c,i)=>{for(const k of ["enabled","name","key","minutes","seconds","delay"])c[k].disabled=!!run||pending;const d=run?.deadlines[i];c.countdown.textContent=d==null?"":("Next: "+Math.ceil(Math.max(0,d-Date.now())/1000)+" s (estimate)");});
   $("history").textContent=history.slice(-8).map(x=>new Date(x.at).toLocaleTimeString()+"  "+x.msg).join("\n")||"No activity yet.";
 }
 async function action(type) {
-  if(pending)return;pending=true;
+  if(pending||pilotPending)return;pending=true;pilotNonce=null;
   try{
     const payload={type};if(type!=="stop"){payload.rows=read();validate(payload.rows);payload.immediate=$("immediate").checked;payload.tabId=activeTab?.id;}
     await refresh();
@@ -40,7 +43,26 @@ async function action(type) {
   }catch(e){msg(e.message,true);}
   finally{pending=false;await refresh();}
 }
+async function pilotAction(type){
+  if(pending||pilotPending)return;
+  if(type==="pilotMenu"&&!pilotNonce)return;
+  pilotPending=true;
+  const nonce=pilotNonce;
+  pilotNonce=null;
+  try{
+    await refresh();
+    const result=await chrome.runtime.sendMessage({type,tabId:activeTab?.id,nonce});
+    if(!result?.ok)throw Error(result?.error||"Live test unavailable.");
+    if(type==="pilotInspect"&&result.probe?.ready)pilotNonce=result.probe.nonce;
+    const labels=result.probe?.labels?.join(", ")||"none";
+    $("pilotResult").textContent=(type==="pilotMenu"?"Sent ordinary key 4 once; menu activation unverified. Inspect again to check. ":"Zephyron tab verified by title. ")+(result.probe?.ready?"Ready for menu test. ":"")+ "Canvas: "+(result.probe?.canvas?"yes":"no")+". Visible labels: "+labels+".";
+  }catch(e){$("pilotResult").textContent="Stopped: "+e.message;}
+  finally{pilotPending=false;await refresh();}
+}
 (async()=>{
+  $("sim").onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL("autosell.html")});
+  $("inspect").onclick=()=>pilotAction("pilotInspect");
+  $("menu").onclick=()=>pilotAction("pilotMenu");
   [activeTab]=await chrome.tabs.query({active:true,currentWindow:true});
   const {settings}=await chrome.storage.local.get("settings");
   const {run}=await chrome.storage.session.get("run");
