@@ -256,7 +256,7 @@
     const hunt=canvas?huntControls(unsafe,dialogOpen):{panel:false,status:"unverified",start:null};
     const ready=canvas&&!unsafe&&!dialogOpen&&!hunt.panel;
     const npcDom=npcElementProbe(ready);
-    return {nonce,canvas,labels:visibleLabels,ready,npcDomStatus:npcDom.status,npcDomCount:npcDom.count,canNpcDom:!!npcDom.target&&!npcAttempt,canCaptureNpc:ready&&!npcAttempt,npcAttempt,huntPanel:hunt.panel,huntStatus:hunt.status,canOpenHunt:ready,canStartHunt:!!hunt.start,huntStartAttempt,canReturnAzria:ready&&!returnAttempt,returnAttempt,canOpenMap:ready,canSelect:!!controls.select,canTravel:!!controls.travel,destinationVerified:controls.detailVerified,canSearch:!!nav.search,canRoute:!!nav.route,canStopRoute:!!nav.stop,map:nav.map,canFarmSearch:!!nav.farmSearch,canFarmRoute:!!nav.farmRoute,farmDistance:nav.farmDistance??null,farmNearby:!!nav.farmNearby,farmRouteAttempt,distance:nav.distance,flag:nav.flag,nearby:nav.nearby,canTrade:!!merchant.trade,bolporDialog:merchant.dialog,bolporShop:merchant.shop,inventoryVerified:merchant.inventory,canSell:!!sale.button,saleStats:sale.stats,saleReason:sale.reason,saleReport:saleReport(sale.stats)};
+    return {nonce,canvas,viewport:{width:innerWidth,height:innerHeight},focused:typeof document.hasFocus==="function"?document.hasFocus():true,labels:visibleLabels,ready,npcDomStatus:npcDom.status,npcDomCount:npcDom.count,canNpcDom:!!npcDom.target&&!npcAttempt,canCaptureNpc:ready&&!npcAttempt,npcAttempt,huntPanel:hunt.panel,huntStatus:hunt.status,canOpenHunt:ready,canStartHunt:!!hunt.start,huntStartAttempt,canReturnAzria:ready&&!returnAttempt,returnAttempt,canOpenMap:ready,canSelect:!!controls.select,canTravel:!!controls.travel,destinationVerified:controls.detailVerified,canSearch:!!nav.search,canRoute:!!nav.route,canStopRoute:!!nav.stop,map:nav.map,canFarmSearch:!!nav.farmSearch,canFarmRoute:!!nav.farmRoute,farmDistance:nav.farmDistance??null,farmNearby:!!nav.farmNearby,farmRouteAttempt,distance:nav.distance,flag:nav.flag,nearby:nav.nearby,canTrade:!!merchant.trade,bolporDialog:merchant.dialog,bolporShop:merchant.shop,inventoryVerified:merchant.inventory,canSell:!!sale.button,saleStats:sale.stats,saleReason:sale.reason,saleReport:saleReport(sale.stats)};
   }
   // Map distance proves proximity, not a rendered NPC location. This is one
   // estimated scene click, never a scan, and is consumed before dispatch.
@@ -268,10 +268,11 @@
     arrivalProof={scope,width:innerWidth,height:innerHeight,at:Date.now()};
     close.click();
   }
-  function clickAfterArrival(scope,probe,expires){
+  function clickAfterArrival(scope,probe,expires,match=null){
     const proof=arrivalProof;arrivalProof=null;
-    if(!proof||proof.scope!==scope||Date.now()-proof.at>20000||Date.now()>expires||!probe.ready||proof.width!==innerWidth||proof.height!==innerHeight)throw Error("Fresh map arrival or clear unchanged scene not verified. No click sent.");
-    const x=innerWidth*.539,y=innerHeight*.49,canvas=document.querySelector("canvas");
+    if(!proof||proof.scope!==scope||Date.now()-proof.at>(match?45000:20000)||Date.now()>expires||!probe.ready||proof.width!==innerWidth||proof.height!==innerHeight)throw Error("Fresh map arrival or clear unchanged scene not verified. No click sent.");
+    if(match&&(!probe.focused||!Number.isFinite(match.x)||!Number.isFinite(match.y)||match.x<.25||match.x>.75||match.y<.25||match.y>.78||match.width!==innerWidth||match.height!==innerHeight||!Number.isFinite(match.confidence)||match.confidence<85))throw Error("OCR target or focused viewport not verified.");
+    const x=innerWidth*(match?match.x:.539),y=innerHeight*(match?match.y:.49),canvas=document.querySelector("canvas");
     if(!canvas||document.elementFromPoint(x,y)!==canvas)throw Error("Estimated NPC point is not on unobstructed game canvas.");
     canvasClick(canvas,x,y);
   }
@@ -329,7 +330,11 @@
       case "clearTownRoute":case "clearFarmRoute":if(!nav.clearStale||!(nav.flagDistance>2000))throw Error("Remote stale route no longer verified.");choose(nav.clearStale);break;
       case "searchBolpor":choose(nav.search);search="Bolpor";break;
       case "routeBolpor":choose(nav.route);break;
-      case "closeTownMap":if(cycle.monitor?.useArrival){cycleActions.add(a);closeForArrival(nav,cycle.token);return {ok:true};}if(!nav.nearby||nav.flag!=="no flag")throw Error("Bolpor arrival not verified.");choose(closeControl(nav.panel));break;
+      case "closeTownMap":if(cycle.monitor?.useArrival||cycle.monitor?.useHybrid){cycleActions.add(a);closeForArrival(nav,cycle.token);return {ok:true};}if(!nav.nearby||nav.flag!=="no flag")throw Error("Bolpor arrival not verified.");choose(closeControl(nav.panel));break;
+      case "interactBolporHybrid":{
+        if(!cycle.monitor?.useHybrid)throw Error("Hybrid mode not selected.");
+        cycleActions.add(a);clickAfterArrival(cycle.token,p,m.expires,m);return {ok:true};
+      }
       case "interactBolporArrival":{
         if(!cycle.monitor?.useArrival)throw Error("Arrival mode not selected.");
         cycleActions.add(a);clickAfterArrival(cycle.token,p,m.expires);return {ok:true};
@@ -412,14 +417,14 @@
     if(sender.id===chrome.runtime.id&&["monitorProbe","monitorOpen","monitorRead","monitorClose","monitorVerifyClosed"].includes(m.type)){
       inventoryMonitor(m).then(respond,e=>respond({ok:false,error:e.message}));return true;
     }
-    if(sender.id!==chrome.runtime.id||!["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk","pilotReturnAzria","pilotSearchFarm","pilotRouteFarm","pilotOpenHunt","pilotStartHunt","pilotCaptureNpc","pilotClickNpc","pilotNpcDom","pilotArrivalClose","pilotArrivalClick"].includes(m.type))return;
+    if(sender.id!==chrome.runtime.id||!["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk","pilotReturnAzria","pilotSearchFarm","pilotRouteFarm","pilotOpenHunt","pilotStartHunt","pilotCaptureNpc","pilotClickNpc","pilotNpcDom","pilotArrivalClose","pilotArrivalClick","pilotHybridClick"].includes(m.type))return;
     (async()=>{
-      if(m.type==="pilotArrivalClick"){
+      if(m.type==="pilotArrivalClick"||m.type==="pilotHybridClick"){
         const {run,monitor,cycle}=await chrome.storage.session.get(["run","monitor","cycle"]);
         if(run||monitor||cycle||npcAttempt||m.nonce!==nonce||m.npcConfirmed!==true||!Number.isFinite(m.expires))throw Error("Arrival test no longer authorized.");
         const probe=state();
         npcAttempt=true;
-        clickAfterArrival("supervised",probe,m.expires);
+        clickAfterArrival("supervised",probe,m.expires,m.type==="pilotHybridClick"?m:null);
         return {ok:true};
       }
       if(m.type==="pilotClickNpc"){
