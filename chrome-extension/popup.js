@@ -1,3 +1,4 @@
+import {recognizeBolpor} from "./ocr-engine.mjs";
 import {defaults,allowed,validate} from "./core.mjs";
 import {frameSize,makeTemplate,findTemplate,templateViews,addTemplateView,MAX_VIEWS} from "./recognition.mjs";
 const $=id=>document.getElementById(id);
@@ -25,8 +26,8 @@ function msg(text,error=false){$("message").textContent=text;$("message").classL
 async function refresh(){
   const {run,history=[],monitor,monitorResult,cycle,cycleResult}=await chrome.storage.session.get(["run","history","monitor","monitorResult","cycle","cycleResult"]);
   $("monitorStart").disabled=!!monitor||!!cycle||pending||pilotPending||monitorPending||!$("monitorConfirmed").checked||($("autoCycle").checked&&!$("cycleConsent").checked)||!allowed(activeTab?.url);
-  if(monitor||cycle){$("autoCycle").checked=!!cycle||!!monitor?.autoCycle;$("cycleConsent").checked=$("autoCycle").checked;}
-  $("autoCycle").disabled=!!monitor||!!cycle||monitorPending;
+  if(monitor||cycle){$("useOcr").checked=!!(cycle?.monitor?.useOcr??monitor?.useOcr);$("autoCycle").checked=!!cycle||!!monitor?.autoCycle;$("cycleConsent").checked=$("autoCycle").checked;}
+  $("autoCycle").disabled=!!monitor||!!cycle||monitorPending;$("useOcr").disabled=!!monitor||!!cycle||monitorPending;
   $("cycleConsent").disabled=!!monitor||!!cycle||monitorPending;
   $("cycleResume").disabled=!cycle?.paused||monitorPending||cycle.tabId!==activeTab?.id;
   $("cycleStop").disabled=!cycle||monitorPending;
@@ -54,7 +55,7 @@ async function refresh(){
   for(const [id,key] of [["openHunt","canOpenHunt"],["startHunt","canStartHunt"]])$(id).disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions[key]||!$("huntConfirmed").checked||!allowed(activeTab?.url);
   const viewCount=templateViews(npcTemplate).length;
   const npcDisabled=!!run||!!cycle||!!monitor||pending||pilotPending||!pilotNonce||!pilotPermissions.canCaptureNpc||!$("npcConfirmed").checked||!!npcCapture||!allowed(activeTab?.url);
-  $("npcDom").disabled=npcDisabled||!pilotPermissions.canNpcDom;
+  $("npcDom").disabled=npcDisabled||!pilotPermissions.canNpcDom;$("ocrNpc").disabled=npcDisabled;
   $("captureNpc").disabled=npcDisabled;$("calibrateNpc").disabled=npcDisabled||viewCount>=MAX_VIEWS;$("autoNpc").disabled=npcDisabled||!viewCount;
   $("forgetNpc").disabled=!!run||!!cycle||!!monitor||pending||pilotPending||!!npcCapture||!npcTemplate;
   $("templateStatus").textContent=viewCount?viewCount+" / "+MAX_VIEWS+" Bolpor views saved locally.":"No Bolpor calibration yet.";
@@ -69,7 +70,7 @@ async function monitorAction(type){
   monitorPending=true;pilotNonce=null;
   try{
     await refresh();
-    const r=await chrome.runtime.sendMessage({type,tabId:activeTab?.id,minutes:Number($("monitorMinutes").value),confirmed:$("monitorConfirmed").checked,autoCycle:$("autoCycle").checked,cycleConsent:$("cycleConsent").checked});
+    const r=await chrome.runtime.sendMessage({type,tabId:activeTab?.id,minutes:Number($("monitorMinutes").value),confirmed:$("monitorConfirmed").checked,autoCycle:$("autoCycle").checked,cycleConsent:$("cycleConsent").checked,useOcr:$("useOcr").checked});
     if(!r?.ok)throw Error(r?.error||"Inventory monitor unavailable.");
   }catch(e){msg(e.message,true);}
   finally{monitorPending=false;await refresh();}
@@ -104,14 +105,14 @@ async function captureNpc(mode="manual"){
     const r=await chrome.runtime.sendMessage({type:"pilotCaptureNpc",tabId:activeTab?.id,nonce,npcConfirmed:$("npcConfirmed").checked});
     if(!r?.ok||!r.capture||!r.image?.startsWith("data:image/png;base64,"))throw Error(r?.error||"Capture unavailable.");
     npcMode=mode;npcPoints=[];
-    if(mode==="auto"){
+    if(mode==="auto"||mode==="ocr"){
       const img=new Image();img.src=r.image;await img.decode();
-      const match=findTemplate(frameFromImage(img,r.capture),npcTemplate);
+      const match=mode==="ocr"?await recognizeBolpor(r.image,r.capture):findTemplate(frameFromImage(img,r.capture),npcTemplate);
       if(!match.ok)throw Error(match.reason+" No click sent. Adjust camera or recalibrate.");
       if(Date.now()>r.capture.deadline)throw Error("Recognition expired. No click sent.");
       const click=await chrome.runtime.sendMessage({type:"pilotClickNpc",tabId:activeTab?.id,captureToken:r.capture.token,x:match.x,y:match.y,npcConfirmed:$("npcConfirmed").checked});
       if(!click?.ok)throw Error(click?.error||"NPC click unavailable.");
-      $("npcSummary").textContent="Visual match "+Math.round(match.score*100)+"% (not a probability). Sent one click. Inspect to verify Bolpor dialogue; no automatic retry.";
+      $("npcSummary").textContent=(mode==="ocr"?"Exact OCR name, confidence "+Math.round(match.confidence)+"%":"Visual match "+Math.round(match.score*100)+"% (not a probability)")+". Sent one click. Inspect to verify Bolpor dialogue; no automatic retry.";
       $("npcConfirmed").checked=false;
     }else{
       npcCapture=mode==="calibrate"?{...r.capture,deadline:Date.now()+60000}:r.capture;
@@ -208,6 +209,7 @@ async function pilotAction(type){
   $("returnAzria").onclick=()=>pilotAction("pilotReturnAzria");
   $("npcConfirmed").onchange=()=>refresh();
   $("npcDom").onclick=()=>pilotAction("pilotNpcDom");
+  $("ocrNpc").onclick=()=>captureNpc("ocr");
   $("captureNpc").onclick=()=>captureNpc("manual");
   $("calibrateNpc").onclick=()=>captureNpc("calibrate");
   $("autoNpc").onclick=()=>captureNpc("auto");
