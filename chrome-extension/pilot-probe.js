@@ -1,7 +1,7 @@
 /* Zephyron-only supervised teleport and built-in map navigation. Supervised Bolpor Trade and one marked-junk sale per page. */
 (() => {
   const nonce=crypto.randomUUID();
-  let inspectedAt=0,authorized=new Set(),inspectedSale=null,saleAttempt=null,returnAttempt=false,farmRouteAttempt=false,huntStartAttempt=false,npcAttempt=false,npcCapture=null,monitorOpened=null,cycleToken=null,cycleActions=new Set();
+  let inspectedNpcElement=null,inspectedAt=0,authorized=new Set(),inspectedSale=null,saleAttempt=null,returnAttempt=false,farmRouteAttempt=false,huntStartAttempt=false,npcAttempt=false,npcCapture=null,monitorOpened=null,cycleToken=null,cycleActions=new Set();
   const permitted=()=>location.origin==="https://echoesofmadrigal.com"&&(location.pathname==="/play/next"||location.pathname.startsWith("/play/next/"));
   const isZephyron=()=>/^Zephyron\s*[-–—]\s*Echoes of Madrigal$/i.test(document.title.trim());
   const expectedLabels=new Set(["Teleport","Towns","Darkon 2","Travel","Bolpor","Trade","Inventory","Sell junk","Shop","Auto Hunt","Stop","Start","World Map","Find me","Search","Legend","NPCs","Introduction","Goodbye","Buy","Buyback","Quick sell","Sort","Loot","Lock","Junk","Auto"]);
@@ -46,6 +46,28 @@
     const r=node.getBoundingClientRect();
     const hit=document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);
     return !!hit&&(hit===node||node.contains(hit));
+  }
+  // Inspect only the rendered, public DOM. An NPC painted inside the canvas
+  // has no clickable DOM element; do not attempt a canvas or coordinate fallback.
+  function npcElementProbe(ready){
+    if(!ready)return {status:"Close game dialogs and text fields before inspecting the scene.",count:0,target:null};
+    const nodes=[...document.querySelectorAll("button,[role=button],[aria-label],[title],span,div,a,label,p,strong,small")].filter(n=>(
+      (n.childElementCount===0&&norm(n.textContent)==="bolpor")||norm(n.getAttribute("aria-label"))==="bolpor"||norm(n.getAttribute("title"))==="bolpor")&&visible(n));
+    const targets=unique(nodes.map(n=>{
+      const button=n.closest?.("button,[role=button]");
+      const candidate=button||n;
+      if(candidate.tagName==="A"||candidate.closest?.("a[href],form"))return null;
+      // Only a native/semantic button named exactly Bolpor, or a compact
+      // exact-name leaf with a visible pointer cursor, may be tested.
+      const named=norm(candidate.getAttribute("aria-label"))==="bolpor"||norm(candidate.textContent)==="bolpor";
+      const semantic=candidate.tagName==="BUTTON"||candidate.getAttribute("role")==="button";
+      const r=candidate.getBoundingClientRect();
+      const pointer=candidate===n&&n.childElementCount===0&&getComputedStyle(n).cursor==="pointer"&&r.width<=240&&r.height<=100;
+      return named&&(semantic||pointer)&&typeof candidate.click==="function"&&clickable(candidate)?candidate:null;
+    }).filter(Boolean));
+    if(!nodes.length)return {status:"No visible Bolpor DOM element found. His name may be rendered inside the canvas.",count:0,target:null};
+    if(targets.length!==1||nodes.some(n=>!targets[0]?.contains(n)))return {status:"Found "+nodes.length+" visible Bolpor DOM label(s); no unique unobstructed interactive element verified.",count:nodes.length,target:null};
+    return {status:"One visible interactive Bolpor DOM element found ("+targets[0].tagName.toLowerCase()+"). Test one click.",count:nodes.length,target:targets[0]};
   }
   function teleportControls(visibleLabels){
     const none={select:null,travel:null,detailVerified:false};
@@ -233,7 +255,8 @@
     const sale=canvas?saleControls(merchant,unsafe,visibleLabels):{button:null,stats:null,reason:"No game canvas"};
     const hunt=canvas?huntControls(unsafe,dialogOpen):{panel:false,status:"unverified",start:null};
     const ready=canvas&&!unsafe&&!dialogOpen&&!hunt.panel;
-    return {nonce,canvas,labels:visibleLabels,ready,canCaptureNpc:ready&&!npcAttempt,npcAttempt,huntPanel:hunt.panel,huntStatus:hunt.status,canOpenHunt:ready,canStartHunt:!!hunt.start,huntStartAttempt,canReturnAzria:ready&&!returnAttempt,returnAttempt,canOpenMap:ready,canSelect:!!controls.select,canTravel:!!controls.travel,destinationVerified:controls.detailVerified,canSearch:!!nav.search,canRoute:!!nav.route,canStopRoute:!!nav.stop,map:nav.map,canFarmSearch:!!nav.farmSearch,canFarmRoute:!!nav.farmRoute,farmDistance:nav.farmDistance??null,farmNearby:!!nav.farmNearby,farmRouteAttempt,distance:nav.distance,flag:nav.flag,nearby:nav.nearby,canTrade:!!merchant.trade,bolporDialog:merchant.dialog,bolporShop:merchant.shop,inventoryVerified:merchant.inventory,canSell:!!sale.button,saleStats:sale.stats,saleReason:sale.reason,saleReport:saleReport(sale.stats)};
+    const npcDom=npcElementProbe(ready);
+    return {nonce,canvas,labels:visibleLabels,ready,npcDomStatus:npcDom.status,npcDomCount:npcDom.count,canNpcDom:!!npcDom.target&&!npcAttempt,canCaptureNpc:ready&&!npcAttempt,npcAttempt,huntPanel:hunt.panel,huntStatus:hunt.status,canOpenHunt:ready,canStartHunt:!!hunt.start,huntStartAttempt,canReturnAzria:ready&&!returnAttempt,returnAttempt,canOpenMap:ready,canSelect:!!controls.select,canTravel:!!controls.travel,destinationVerified:controls.detailVerified,canSearch:!!nav.search,canRoute:!!nav.route,canStopRoute:!!nav.stop,map:nav.map,canFarmSearch:!!nav.farmSearch,canFarmRoute:!!nav.farmRoute,farmDistance:nav.farmDistance??null,farmNearby:!!nav.farmNearby,farmRouteAttempt,distance:nav.distance,flag:nav.flag,nearby:nav.nearby,canTrade:!!merchant.trade,bolporDialog:merchant.dialog,bolporShop:merchant.shop,inventoryVerified:merchant.inventory,canSell:!!sale.button,saleStats:sale.stats,saleReason:sale.reason,saleReport:saleReport(sale.stats)};
   }
   function canvasClick(target,x,y){
     const common={bubbles:true,cancelable:true,clientX:x,clientY:y,button:0,view:window};
@@ -368,7 +391,7 @@
     if(sender.id===chrome.runtime.id&&["monitorProbe","monitorOpen","monitorRead","monitorClose","monitorVerifyClosed"].includes(m.type)){
       inventoryMonitor(m).then(respond,e=>respond({ok:false,error:e.message}));return true;
     }
-    if(sender.id!==chrome.runtime.id||!["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk","pilotReturnAzria","pilotSearchFarm","pilotRouteFarm","pilotOpenHunt","pilotStartHunt","pilotCaptureNpc","pilotClickNpc"].includes(m.type))return;
+    if(sender.id!==chrome.runtime.id||!["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk","pilotReturnAzria","pilotSearchFarm","pilotRouteFarm","pilotOpenHunt","pilotStartHunt","pilotCaptureNpc","pilotClickNpc","pilotNpcDom"].includes(m.type))return;
     (async()=>{
       if(m.type==="pilotClickNpc"){
         const capture=npcCapture;npcCapture=null;
@@ -403,15 +426,24 @@
         if(probe.canOpenHunt)authorized.add("pilotOpenHunt");
         if(probe.canStartHunt)authorized.add("pilotStartHunt");
         if(probe.canCaptureNpc)authorized.add("pilotCaptureNpc");
+        inspectedNpcElement=probe.canNpcDom?npcElementProbe(probe.ready).target:null;
+        if(inspectedNpcElement)authorized.add("pilotNpcDom");
         inspectedAt=authorized.size?Date.now():0;return {ok:true,probe};
       }
       if(m.nonce!==nonce||!authorized.has(m.type)||!inspectedAt||!Number.isFinite(m.expires)||Date.now()-inspectedAt>30000||Date.now()>m.expires)throw Error("Inspect Zephyron again before the 30-second check expires.");
-      const baseline=inspectedSale;inspectedSale=null;inspectedAt=0;authorized.clear();
+      const baseline=inspectedSale,previousNpc=inspectedNpcElement;inspectedSale=null;inspectedNpcElement=null;inspectedAt=0;authorized.clear();
       const {run}=await chrome.storage.session.get("run");
       if(run)throw Error("Stop buffs before testing.");
       const probe=state();
       if(Date.now()>m.expires)throw Error("Check expired.");
-      if(m.type==="pilotCaptureNpc"){
+      if(m.type==="pilotNpcDom"){
+        const {monitor,cycle}=await chrome.storage.session.get(["monitor","cycle"]);
+        const live=npcElementProbe(probe.ready).target;
+        if(monitor||cycle||m.npcConfirmed!==true||!probe.canNpcDom||!previousNpc||live!==previousNpc||Date.now()>m.expires)throw Error("Bolpor element changed or conditions not confirmed. No click sent.");
+        npcAttempt=true;
+        live.click();
+        return {ok:true,probe:{...state(),canNpcDom:false},npcDomClicked:true};
+      }else if(m.type==="pilotCaptureNpc"){
         if(m.npcConfirmed!==true||!probe.canCaptureNpc)throw Error("Confirm Zephyron is beside Bolpor, stationary, with Auto Hunt and Auto Sell off.");
         npcCapture={token:crypto.randomUUID(),deadline:Date.now()+20000,width:innerWidth,height:innerHeight};
         return {ok:true,probe,capture:npcCapture};
