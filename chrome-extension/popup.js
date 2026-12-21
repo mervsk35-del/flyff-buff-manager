@@ -1,5 +1,5 @@
 import {defaults,allowed,validate} from "./core.mjs";
-import {frameSize,makeTemplate,findTemplate} from "./recognition.mjs";
+import {frameSize,makeTemplate,findTemplate,templateViews,addTemplateView,MAX_VIEWS} from "./recognition.mjs";
 const $=id=>document.getElementById(id);
 const rows=$("rows");
 let activeTab, controls=[],pending=false,pilotPending=false,pilotNonce=null,pilotPermissions={},npcCapture=null,npcMode="manual",npcPoints=[],npcTemplate=null,monitorPending=false;
@@ -52,10 +52,11 @@ async function refresh(){
   $("returnAzria").disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.canReturnAzria||!$("azriaConfirmed").checked||!allowed(activeTab?.url);
   for(const [id,key] of [["searchFarm","canFarmSearch"],["routeFarm","canFarmRoute"]])$(id).disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions[key]||!$("farmConfirmed").checked||!allowed(activeTab?.url);
   for(const [id,key] of [["openHunt","canOpenHunt"],["startHunt","canStartHunt"]])$(id).disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions[key]||!$("huntConfirmed").checked||!allowed(activeTab?.url);
-  const npcDisabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions.canCaptureNpc||!$("npcConfirmed").checked||!!npcCapture||!allowed(activeTab?.url);
-  $("captureNpc").disabled=npcDisabled;$("calibrateNpc").disabled=npcDisabled;$("autoNpc").disabled=npcDisabled||!npcTemplate;
-  $("forgetNpc").disabled=!!run||pending||pilotPending||!!npcCapture||!npcTemplate;
-  $("templateStatus").textContent=npcTemplate?"Bolpor calibration saved locally.":"No Bolpor calibration yet.";
+  const viewCount=templateViews(npcTemplate).length;
+  const npcDisabled=!!run||!!cycle||!!monitor||pending||pilotPending||!pilotNonce||!pilotPermissions.canCaptureNpc||!$("npcConfirmed").checked||!!npcCapture||!allowed(activeTab?.url);
+  $("captureNpc").disabled=npcDisabled;$("calibrateNpc").disabled=npcDisabled||viewCount>=MAX_VIEWS;$("autoNpc").disabled=npcDisabled||!viewCount;
+  $("forgetNpc").disabled=!!run||!!cycle||!!monitor||pending||pilotPending||!!npcCapture||!npcTemplate;
+  $("templateStatus").textContent=viewCount?viewCount+" / "+MAX_VIEWS+" Bolpor views saved locally.":"No Bolpor calibration yet.";
 
   if(npcCapture&&(run||Date.now()>npcCapture.deadline||!$("npcConfirmed").checked))clearNpc("Preview expired or cancelled. Capture again.");
   if(run)pilotNonce=null;$("stop").disabled=!run||pending;$("save").disabled=!!run||pending;$("immediate").disabled=!!run||pending;
@@ -139,8 +140,10 @@ async function clickNpc(e){
     pilotPending=true;
     try{
       const template=makeTemplate(frameFromImage($("npcImage"),c),npcPoints[0],npcPoints[1],npcPoints[2]);
-      await chrome.storage.local.set({bolporTemplate:template});npcTemplate=template;
-      clearNpc("Calibrated. Inspect again, then Find & interact. Keep a similar view.");
+      const current=await chrome.storage.local.get("bolporTemplate");
+      const views=addTemplateView(current.bolporTemplate,template);
+      await chrome.storage.local.set({bolporTemplate:views});npcTemplate=views;
+      clearNpc("View saved. Inspect again to add another camera view or test Find & interact.");
     }catch(e){clearNpc("Calibration failed: "+e.message);}
     finally{pilotPending=false;await refresh();}
     return;
