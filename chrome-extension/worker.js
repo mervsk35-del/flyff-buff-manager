@@ -1,3 +1,4 @@
+import {recognizeOffscreen} from "./ocr-host.mjs";
 import {allowed, validate, firstDeadlines, dueIndices} from "./core.mjs";
 import {frameSize,findTemplate} from "./recognition.mjs";
 import {decideCycle,phaseLimit} from "./cycle-core.mjs";
@@ -122,7 +123,7 @@ async function startMonitor(m){
     if(m.autoCycle===true){
       if(m.cycleConsent!==true)throw Error("Confirm the full Auto Sell cycle, junk marks and teleport cost.");
       const {bolporTemplate}=await chrome.storage.local.get("bolporTemplate");
-      if(!bolporTemplate)throw Error("Calibrate Bolpor before enabling the integrated cycle.");
+      if(m.useOcr!==true&&!bolporTemplate)throw Error("Choose OCR or calibrate Bolpor before enabling the integrated cycle.");
       if(run&&run.tabId!==tab.id)throw Error("Stop the other character's buff scheduler first.");
       if(run?.rows.some(r=>r.enabled&&Number(r.key)>=4))throw Error("Use only keys 1–3 for buffs during the integrated cycle.");
     }
@@ -130,7 +131,7 @@ async function startMonitor(m){
     await access();
     const probe=await timed(chrome.tabs.sendMessage(tab.id,{type:"monitorProbe"},{frameId:0}));
     if(!probe?.ok||!probe.canvas||!probe.nonce)throw Error(probe?.error||"Reload Zephyron after installing the monitor.");
-    const monitor={tabId:tab.id,nonce:probe.nonce,token:crypto.randomUUID(),minutes:m.minutes,autoCycle:m.autoCycle===true,nextAt:Date.now()+m.minutes*60000};
+    const monitor={tabId:tab.id,nonce:probe.nonce,token:crypto.randomUUID(),minutes:m.minutes,autoCycle:m.autoCycle===true,useOcr:m.useOcr===true,nextAt:Date.now()+m.minutes*60000};
     await chrome.storage.local.set({monitorMinutes:m.minutes});
     await chrome.storage.session.set({monitor,monitorResult:{status:"Waiting for first check",at:Date.now()}});
     await chrome.alarms.create(MONITOR_ALARM,{when:monitor.nextAt});
@@ -254,15 +255,22 @@ async function cycleTick(){
      const tab=await chrome.tabs.get(c.tabId);if(!isTarget(tab))throw Error("Zephyron not active.");
      const data=await timed(chrome.tabs.captureVisibleTab(tab.windowId,{format:"png"}),5000);
      if(!data.startsWith("data:image/png;base64,"))throw Error("NPC capture unavailable.");
+     let match;
+     if(c.monitor.useOcr){
+      try{match=await recognizeOffscreen(data,p.viewport);}catch(e){match={ok:false,reason:"Local OCR failed: "+e.message};}
+      if(!match)match={ok:false,reason:"Local OCR returned no result."};
+     }else{
      const bitmap=await createImageBitmap(await (await fetch(data)).blob());
      const size=frameSize(bitmap.width,bitmap.height);
      if(Math.abs((bitmap.width/bitmap.height)/(p.viewport.width/p.viewport.height)-1)>.02){bitmap.close();throw Error("NPC viewport changed.");}
      const canvas=new OffscreenCanvas(size.width,size.height),ctx=canvas.getContext("2d");ctx.drawImage(bitmap,0,0,size.width,size.height);bitmap.close();
-     const match=findTemplate(ctx.getImageData(0,0,size.width,size.height),bolporTemplate);
+     match=findTemplate(ctx.getImageData(0,0,size.width,size.height),bolporTemplate);
+     }
+     await still();
      if(!match.ok){
       // No click has been dispatched. Preserve the arrival checkpoint for explicit recovery.
       c.paused=true;c.phase="npcRecovery";c.phaseAt=Date.now();
-      await still();await chrome.storage.session.set({cycle:c,cycleResult:{status:"Paused: Bolpor recognition: "+match.reason+" Adjust camera so Bolpor is fully visible, or open his dialogue manually, then Resume cycle. Do not move away or sell manually.",phase:c.phase,sale:c.sale??null}});
+      await still();await chrome.storage.session.set({cycle:c,cycleResult:{status:"Paused: Bolpor "+(c.monitor.useOcr?"OCR":"recognition")+": "+match.reason+" Adjust camera so Bolpor is fully visible, or open his dialogue manually, then Resume cycle. Do not move away or sell manually.",phase:c.phase,sale:c.sale??null}});
       await chrome.alarms.clear(CYCLE_ALARM);return;
      }
      extra={...extra,x:match.x,y:match.y,...p.viewport};
