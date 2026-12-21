@@ -167,3 +167,26 @@ No fixed NPC position or saved camera calibration is used; recognition still
 requires a visible name near the centre of the scene. Native Tesseract testing
 on the provided screenshot recognized the isolated label; the bundled browser
 OCR has not been verified on the live game. Existing one-click guards remain.
+
+## v1.5.10 — arrival-based interaction beta (Zephyron)
+Select the exact Bolpor shop in the World Map and wait until its distance is
+0–3 m and the route flag is absent. Leave the map open. Stop buffs, Auto Hunt,
+inventory monitoring and integrated automation, and turn off the game's own
+Auto Sell. Confirm NPC conditions and run **Test arrival & interact once**.
+The extension checks proximity, closes the verified World Map control, and
+makes one estimated canvas click at normalized viewport position (0.539, 0.49),
+based on the supplied arrival screenshot. The coordinate is an assumption,
+not NPC detection; proximity cannot identify the NPC's screen location. No
+OCR, screenshot capture or saved camera template is used for this mode.
+It verifies the exact Bolpor dialogue and Trade control before marking the
+test successful. The supervised test never clicks Trade or Sell junk. If
+the estimate misses, no automatic retry is sent. Refresh for a fresh supervised
+attempt; do not move the character/camera while a test is running.
+A successful supervised dialogue test is required before the integrated
+arrival mode can start. In the integrated cycle, a fresh same-cycle arrival
+checkpoint is required, and only one estimated click is sent. A missed
+dialogue pauses the cycle; Resume will proceed only after the user manually
+opens the verified Bolpor dialogue. Full-inventory, native Sell junk,
+shop identity, balance and inventory checks remain unchanged. OCR and
+calibration are optional alternative modes. Live click placement remains
+unverified.
