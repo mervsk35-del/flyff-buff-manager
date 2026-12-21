@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flyff Buff Manager</title>
 <link rel="stylesheet" href="popup.css"></head><body>
-<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.5.10</p></div><span id="status">Stopped</span></header>
+<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.5.11</p></div><span id="status">Stopped</span></header>
 <p class="notice" id="target">Open the Echoes of Madrigal play page.</p>
 <div class="head"><span>On</span><span>Buff</span><span>Key</span><span>Min</span><span>Sec</span><span>Delay</span></div>
 <div id="rows"></div>
@@ -15,8 +15,8 @@
 <label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="autoCycle"> Enable integrated Auto Sell cycle</label>
 <label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="cycleConsent"> I approve selling all marked junk only when full, accept any key 5 teleport cost, confirm keys 4–7 and M, Auto Hunt level 113–113, Bolpor interaction test, on foot; game Auto Sell OFF.</label>
 <label for="npcMethod">Bolpor interaction method</label>
-<select id="npcMethod"><option value="arrival" selected>Arrival test (no OCR or calibration)</option><option value="ocr">Local OCR (experimental)</option><option value="template">Saved visual calibration</option></select>
-<p id="arrivalEligibility" class="fine">Arrival mode requires the supervised test below to succeed first.</p>
+<select id="npcMethod"><option value="hybrid" selected>Hybrid arrival + OCR (popup closed)</option><option value="arrival">Estimated arrival click (experimental)</option><option value="ocr">Local OCR (experimental)</option><option value="template">Saved visual calibration</option></select>
+<p id="arrivalEligibility" class="fine">Hybrid mode requires a successful supervised test below.</p>
 <label for="monitorMinutes">Check interval</label>
 <select id="monitorMinutes"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="20" selected>20 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select>
 <div class="actions" style="margin-top:8px"><button id="monitorStart">Start monitor</button><button class="danger" id="monitorStop">Stop monitor</button><button class="secondary" id="monitorNow">Check now</button></div>
@@ -37,11 +37,13 @@
 <p>Stand beside Bolpor, close the World Map and other dialogs, and inspect Zephyron. The test checks visible page elements only; no calibration or screenshot is used. If a unique interactive Bolpor element is detected, confirm the conditions and click once.</p>
 <div class="actions"><button class="secondary" id="npcDom" disabled>Test Bolpor element once</button></div>
 <p id="npcDomStatus" role="status">Inspect Zephyron to check for a browser element.</p>
-<h2>Bolpor arrival test — no OCR or calibration</h2>
-<p>Leave World Map open with the exact Bolpor shop result within 3 m, no active route flag. Confirm the conditions below. The test closes the map and sends one estimated canvas click, then verifies Bolpor’s dialogue. It does not open Trade or sell. If it misses, no retry is sent.</p>
+<h2>Bolpor hybrid test — popup closes first</h2>
+<p>Leave World Map open at the exact Bolpor shop within 3 m, no active flag. Confirm the conditions. The test closes the map and popup, waits four seconds with the game focused, reads Bolpor with local OCR, clicks once only on a verified match, then verifies dialogue. No Trade or sale. Wait up to 30–45 seconds before reopening the popup.</p>
 <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="npcConfirmed"> Zephyron is stationary beside Bolpor; Auto Hunt and the game's Auto Sell are OFF.</label>
-<div class="actions"><button class="secondary" id="arrivalNpc" disabled>Test arrival &amp; interact once</button></div>
-<p id="arrivalStatus" role="status" aria-live="polite">Waiting for supervised test.</p>
+<div class="actions"><button class="secondary" id="hybridNpc" disabled>Test hybrid &amp; close popup</button></div>
+<p id="hybridStatus" role="status">Waiting for hybrid test.</p>
+<details><summary>Optional estimated arrival test</summary><div class="actions"><button class="secondary" id="arrivalNpc" disabled>Test arrival &amp; interact once</button></div>
+<p id="arrivalStatus" role="status" aria-live="polite">Waiting for supervised test.</p></details>
 <h2>Optional Bolpor OCR</h2>
 <p>When beside Bolpor with his full name visible, confirm the NPC conditions. The OCR button inspects automatically. Test one exact-name OCR click before starting integrated automation. No sale in this test.</p>
 
