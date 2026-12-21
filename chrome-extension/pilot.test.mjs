@@ -36,7 +36,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.10");assert.deepEqual(m.permissions,["storage","alarms","activeTab","offscreen"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.11");assert.deepEqual(m.permissions,["storage","alarms","activeTab","offscreen"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -448,22 +448,22 @@ test("only full inventory may enable live native sale",async()=>{
  }
 });
 
-function workerFixture({occupied=239,active=true,alreadyOpen=false,readError=false,run=null,template=null,driver=null,match=()=>({ok:true,x:.5,y:.5}),arrivalVerified=false}={}){
+function workerFixture({occupied=239,active=true,alreadyOpen=false,readError=false,run=null,template=null,driver=null,match=()=>({ok:true,x:.5,y:.5}),arrivalVerified=false,hybridVerified=false,popupOpenFor=0,windowFocused=true,popupAfterCapture=false}={}){
  let listener,alarmListener,now=100000,tab={id:1,active:true,url:"https://echoesofmadrigal.com/play/next/",title:"Zephyron - Echoes of Madrigal"};
- const session={...(run?{run}:{})},local={...(template?{bolporTemplate:template}:{}),...(arrivalVerified?{arrivalTestVerified:true}:{})},alarms=new Map(),messages=[];
+ const session={...(run?{run}:{})},local={...(template?{bolporTemplate:template}:{}),...(arrivalVerified?{arrivalTestVerified:true}:{}),...(hybridVerified?{hybridTestVerified:true}:{})},alarms=new Map(),messages=[],captures=[];
  const store=obj=>({get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).map(k=>[k,structuredClone(obj[k])])),set:async data=>Object.assign(obj,structuredClone(data)),remove:async k=>delete obj[k],setAccessLevel:async()=>{}});
- const chrome={runtime:{id:"test",getURL:x=>"ext:"+x,onMessage:{addListener:f=>listener=f},onStartup:{addListener:()=>{}},onInstalled:{addListener:()=>{}}},storage:{session:store(session),local:store(local)},
-  tabs:{get:async()=>({...tab}),sendMessage:async(id,m)=>{messages.push(m.type);if(driver&&(["cycleProbe","cycleAction","probe"].includes(m.type)||m.type.startsWith("pilot")))return driver(m,session);const slots={occupied,capacity:240,locked:40};
+ const chrome={runtime:{id:"test",getURL:x=>"ext:"+x,getContexts:async()=>now<100000+popupOpenFor||(popupAfterCapture&&captures.length)?[{contextType:"POPUP"}]:[],onMessage:{addListener:f=>listener=f},onStartup:{addListener:()=>{}},onInstalled:{addListener:()=>{}}},storage:{session:store(session),local:store(local)},
+  windows:{get:async()=>({focused:windowFocused})},tabs:{get:async()=>({...tab}),sendMessage:async(id,m)=>{messages.push(m.type);if(driver&&(["cycleProbe","cycleAction","probe"].includes(m.type)||m.type.startsWith("pilot")))return driver(m,session);const slots={occupied,capacity:240,locked:40};
     if(m.type==="monitorProbe")return {ok:true,canvas:true,nonce:"page"};
     if(m.type==="monitorOpen")return alreadyOpen?{ok:true,opened:false,slots}:{ok:true,opened:true};
     if(m.type==="monitorRead")return readError?{ok:false,error:"Unreadable"}:{ok:true,slots};
     if(m.type==="monitorClose")return {ok:true,slots};if(m.type==="monitorVerifyClosed")return {ok:true};return {ok:false,error:"Unexpected action"};
-  },captureVisibleTab:async()=> "data:image/png;base64,AA==",onRemoved:{addListener:()=>{}},onUpdated:{addListener:()=>{}}},
+  },captureVisibleTab:async()=>{captures.push(now);return "data:image/png;base64,AA==";},onRemoved:{addListener:()=>{}},onUpdated:{addListener:()=>{}}},
   alarms:{create:async(name,spec)=>alarms.set(name,spec.when),clear:async name=>alarms.delete(name),onAlarm:{addListener:f=>alarmListener=f}}};
  const ctx={chrome,allowed:u=>u===tab.url,validate:rows=>rows,firstDeadlines:()=>[now+300000],dueIndices:()=>[],Date:{now:()=>now},crypto:{randomUUID:()=>"worker-monitor"},decideCycle,phaseLimit,frameSize:()=>({width:100,height:100}),findTemplate:match,recognizeOffscreen:async()=>match(),fetch:async()=>({blob:async()=>({})}),createImageBitmap:async()=>({width:100,height:100,close:()=>{}}),OffscreenCanvas:class{getContext(){return {drawImage(){},getImageData(){return {};}}}},setTimeout:(f,ms)=>setTimeout(()=>{if(driver&&ms<2000)now+=ms;f();},ms<2000?0:ms),clearTimeout};
  vm.runInNewContext(source("worker.js").replace(/^import .*?;\n/gm,""),ctx);
  const send=m=>new Promise(resolve=>listener(m,{id:"test",url:"ext:popup.html"},resolve));
- return {send,session,local,alarms,messages,tab,cycleTick:()=>ctx.cycleTick(),setActive:v=>tab.active=v,advance:ms=>{now+=ms}};
+ return {send,session,local,alarms,messages,captures,tab,cycleTick:()=>ctx.cycleTick(),setActive:v=>tab.active=v,advance:ms=>{now+=ms}};
 }
 const monitorStart={type:"monitorStart",confirmed:true,minutes:20,tabId:1};
 test("worker schedules first inventory check exactly 20 minutes after start",async()=>{
@@ -845,4 +845,74 @@ test("integrated content click requires its own fresh verified map close and uno
  assert.equal((await f.send(cycleMessage("interactBolporArrival"))).ok,false);assert.equal(f.events.length,5);
  const bad=fixture({cycle:{token:"cycle1",pending:"interactBolporArrival",monitor:{useArrival:true}}});
  assert.equal((await bad.send(cycleMessage("interactBolporArrival"))).ok,false);assert.deepEqual(bad.events,[]);
+});
+
+async function waitHybrid(f){
+ for(let i=0;i<150&&f.session.hybridTest?.pending;i++)await new Promise(r=>setTimeout(r,1));
+ assert.equal(f.session.hybridTest?.pending,false);
+}
+function hybridDriver(correct=true){
+ let map=true,clicked=false;
+ return m=>{
+  if(m.type==="pilotInspect")return {ok:true,probe:map?{nonce:"page",map:true,distance:3,flag:"no flag"}:{nonce:"page",ready:!clicked,focused:true,viewport:{width:100,height:100},bolporDialog:clicked&&correct,canTrade:clicked&&correct}};
+  if(m.type==="pilotArrivalClose"){map=false;return {ok:true};}
+  if(m.type==="pilotHybridClick"){clicked=true;assert.equal(m.confidence,91);return {ok:true};}
+  throw Error("Unexpected hybrid action "+m.type);
+ };
+}
+test("hybrid test acknowledges queue, waits until popup is closed for four seconds, and verifies dialogue without Trade",async()=>{
+ const f=workerFixture({driver:hybridDriver(),popupOpenFor:2000,match:()=>({ok:true,x:.45,y:.55,confidence:91})});
+ const result=await f.send({type:"pilotHybridStart",tabId:1,npcConfirmed:true});
+ assert.equal(result.queued,true);assert.equal(f.captures.length,0);
+ await waitHybrid(f);
+ assert.equal(f.captures.length,1);assert.ok(f.captures[0]>=106000);
+ assert.equal(f.messages.filter(m=>m==="pilotHybridClick").length,1);
+ assert.equal(f.local.hybridTestVerified,true);assert.match(f.session.hybridTest.status,/Verified Bolpor dialogue/);
+ assert.ok(!f.messages.includes("pilotTradeBolpor"));
+});
+test("hybrid test refuses open or reopened popup, unfocused game, and weak OCR",async()=>{
+ for(const opts of [{popupOpenFor:20000},{popupAfterCapture:true},{windowFocused:false},{match:()=>({ok:true,x:.45,y:.55,confidence:70})}]){
+  const f=workerFixture({driver:hybridDriver(),match:()=>({ok:true,x:.45,y:.55,confidence:91}),...opts});
+  assert.equal((await f.send({type:"pilotHybridStart",tabId:1,npcConfirmed:true})).queued,true);
+  await waitHybrid(f);
+  assert.equal(f.local.hybridTestVerified,undefined);assert.ok(!f.messages.includes("pilotHybridClick"));
+  if(opts.popupOpenFor||opts.windowFocused===false)assert.equal(f.captures.length,0);
+  assert.match(f.session.hybridTest.status,/Stopped/);
+ }
+});
+test("hybrid integrated mode requires separate successful hybrid dialogue test",async()=>{
+ const input={...monitorStart,autoCycle:true,cycleConsent:true,useHybrid:true};
+ const a=workerFixture({arrivalVerified:true});assert.equal((await a.send(input)).ok,false);
+ const b=workerFixture({hybridVerified:true,occupied:240});assert.equal((await b.send(input)).ok,true);await b.send({type:"monitorNow"});
+ assert.equal(b.session.cycle.monitor.useHybrid,true);
+ assert.equal(decideCycle("npc",{ready:true},true,true).action,"interactBolporHybrid");
+ assert.ok(decideCycle("trade",{canTrade:true,bolporDialog:false},true,true).wait);
+});
+test("hybrid content refuses click without fresh arrival, weak confidence or changed viewport",async()=>{
+ for(const opts of [{confidence:70},{width:999},{}]){
+  const f=fixture(),clear={...f.document};
+  Object.assign(f.document,mapTree({distance:3,mapClose:true}).document);
+  await f.send(inspect);assert.equal((await f.send({...menu,type:"pilotArrivalClose",npcConfirmed:true})).ok,true);
+  Object.assign(f.document,clear);f.advance(4000);
+  const click={...menu,type:"pilotHybridClick",npcConfirmed:true,x:.45,y:.54,width:1000,height:1000,confidence:91,...opts};
+  const r=await f.send(click);assert.equal(r.ok,Object.keys(opts).length===0);
+  assert.equal(f.events.length,r.ok?5:0);assert.equal((await f.send(click)).ok,false);
+ }
+ const f=fixture();assert.equal((await f.send({...menu,type:"pilotHybridClick",npcConfirmed:true,x:.45,y:.54,width:1000,height:1000,confidence:91})).ok,false);
+});
+
+test("integrated hybrid waits for focus recovery, sends only OCR click, pauses on wrong dialogue",async()=>{
+ for(const correct of [true,false]){
+  const actions=[];
+  const f=workerFixture({hybridVerified:true,occupied:240,match:()=>({ok:true,x:.45,y:.55,confidence:91}),driver:(m,s)=>{
+   if(m.type==="cycleAction"){actions.push(m.action);return {ok:true};}
+   if(s.cycle.phase==="npc")return {ok:true,probe:{ready:true,focused:true,viewport:{width:100,height:100}}};
+   if(["arrivalVerify","trade"].includes(s.cycle.phase))return {ok:true,probe:{bolporDialog:correct,canTrade:correct}};
+   return {ok:true,probe:{}};
+  }});
+  await f.send({...monitorStart,autoCycle:true,cycleConsent:true,useHybrid:true});await f.send({type:"monitorNow"});f.session.cycle.phase="npc";
+  for(let i=0;i<3&&!f.session.cycle?.paused&&f.session.cycle?.phase!=="sell";i++)await f.cycleTick();
+  assert.equal(f.captures.length,1);assert.deepEqual(actions,correct?["interactBolporHybrid","openTrade"]:["interactBolporHybrid"]);
+  if(!correct)assert.equal(f.session.cycle.phase,"arrivalRecovery");
+ }
 });
