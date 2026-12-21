@@ -43,7 +43,7 @@ function score(f,t,x,y,w,h,step){
  return 1-diff/(255*count);
 }
 const separate=(a,b)=>Math.abs(a.x+a.w/2-b.x-b.w/2)>Math.min(a.w,b.w)*.55||Math.abs(a.y+a.h/2-b.y-b.h/2)>Math.min(a.h,b.h)*.55;
-export function findTemplate(f,t){
+function findSingleTemplate(f,t){
  if(!validFrame(f)||!validTemplate(t))return {ok:false,reason:"No valid calibration."};
  if(Math.abs(f.width/t.frameWidth-f.height/t.frameHeight)>.025)return {ok:false,reason:"Viewport shape changed. Recalibrate."};
  const scale=f.width/t.frameWidth, candidates=[];
@@ -81,4 +81,32 @@ export function findTemplate(f,t){
  if(margin<.035)return {ok:false,reason:"More than one plausible match.",score:best.score,margin};
  const x=(best.x+t.ax*best.w)/f.width,y=(best.y+t.ay*best.h)/f.height;
  return {ok:true,x,y,score:best.score,margin};
+}
+
+// Keep a small, bounded collection of user-confirmed views; legacy single-view
+// calibrations remain readable. Multiple distinct candidate locations fail closed.
+export const MAX_VIEWS=3;
+export function templateViews(saved){
+ const views=Array.isArray(saved)?saved:[saved];
+ return views.filter(validTemplate).slice(0,MAX_VIEWS);
+}
+export function addTemplateView(saved,view){
+ if(!validTemplate(view))throw Error("Invalid calibration.");
+ const views=templateViews(saved);
+ if(views.length>=MAX_VIEWS)throw Error("Three views already saved. Clear calibration to replace them.");
+ return [...views,view];
+}
+export function findTemplate(f,saved){
+ const views=templateViews(saved);
+ if(!views.length)return {ok:false,reason:"No valid calibration."};
+ const results=views.map(t=>findSingleTemplate(f,t));
+ if(results.some(r=>!r.ok&&r.reason==="More than one plausible match."))return {ok:false,reason:"More than one plausible match across saved views."};
+ const matches=results.filter(r=>r.ok).sort((a,b)=>b.score-a.score);
+ if(!matches.length)return results.sort((a,b)=>(b.score??0)-(a.score??0))[0];
+ const best=matches[0];
+ // A match at an independently different position is ambiguous; never choose
+ // between separate scene targets just because one scores slightly higher.
+ if(matches.some(r=>Math.abs(r.x-best.x)*f.width>Math.min(12,f.width*.02)||Math.abs(r.y-best.y)*f.height>Math.min(12,f.height*.035)))
+  return {ok:false,reason:"Saved views disagree on Bolpor location."};
+ return {...best,viewsChecked:views.length};
 }
