@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flyff Buff Manager</title>
 <link rel="stylesheet" href="popup.css"></head><body>
-<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.5.4</p></div><span id="status">Stopped</span></header>
+<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.5.5</p></div><span id="status">Stopped</span></header>
 <p class="notice" id="target">Open the Echoes of Madrigal play page.</p>
 <div class="head"><span>On</span><span>Buff</span><span>Key</span><span>Min</span><span>Sec</span><span>Delay</span></div>
 <div id="rows"></div>
@@ -31,11 +31,11 @@
 <div class="actions" style="margin-top:8px"><button class="secondary" id="map" disabled>Open World Map</button><button class="secondary" id="searchBolpor" disabled>Search Bolpor</button></div>
 <div class="actions" style="margin-top:8px"><button class="secondary" id="routeBolpor" disabled>Navigate to Bolpor</button><button class="secondary" id="stopRoute" disabled>Stop map route</button></div>
 <h2>Bolpor visual recognition</h2>
-<p>Stand beside Bolpor, stop all movement, close all windows and zoom the camera so Bolpor is clearly visible. Calibrate once using a tight rectangle containing Bolpor and his name, then select his torso. Future tests can match that saved visual template automatically at similar camera angles and zoom. No automatic sale.</p>
+<p>Stand beside Bolpor, stop all movement, close all windows and zoom the camera so Bolpor is clearly visible. Add up to three distinct views, including the usual arrival camera angle. In each clear view select a tight rectangle containing Bolpor and his name, then his torso. The safest unique match across views is used; ambiguous or obstructed targets pause the cycle.</p>
 <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="npcConfirmed"> Zephyron is stationary beside Bolpor; Auto Hunt and the game's Auto Sell are OFF.</label>
-<div class="actions" style="margin-top:8px"><button class="secondary" id="calibrateNpc" disabled>Calibrate Bolpor</button><button class="secondary" id="autoNpc" disabled>Find &amp; interact</button></div>
+<div class="actions" style="margin-top:8px"><button class="secondary" id="calibrateNpc" disabled>Add Bolpor view</button><button class="secondary" id="autoNpc" disabled>Find &amp; interact</button></div>
 <p id="templateStatus" role="status"></p>
-<div class="actions" style="margin-top:8px"><button class="secondary" id="captureNpc" disabled>Manual preview test</button><button class="secondary" id="forgetNpc">Clear calibration</button></div>
+<div class="actions" style="margin-top:8px"><button class="secondary" id="captureNpc" disabled>Manual preview test</button><button class="secondary" id="forgetNpc">Clear all views</button></div>
 <div id="npcPreview" hidden><p id="npcPrompt"></p><div style="position:relative"><img id="npcImage" alt="Current Zephyron game view" style="width:100%;display:block;cursor:crosshair;border-radius:5px"><div id="npcBox" hidden style="position:absolute;border:2px solid #79e5be;pointer-events:none"></div></div><button id="cancelNpc" class="secondary" style="margin-top:8px">Discard preview</button></div>
 <p id="npcSummary" role="status" aria-live="polite"></p>
 <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="autoSellOff"> I verified the game's Auto Sell junk toggle is OFF.</label>
