@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flyff Buff Manager</title>
 <link rel="stylesheet" href="popup.css"></head><body>
-<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.5.6</p></div><span id="status">Stopped</span></header>
+<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.5.7</p></div><span id="status">Stopped</span></header>
 <p class="notice" id="target">Open the Echoes of Madrigal play page.</p>
 <div class="head"><span>On</span><span>Buff</span><span>Key</span><span>Min</span><span>Sec</span><span>Delay</span></div>
 <div id="rows"></div>
@@ -13,7 +13,8 @@
 <p>Open inventory with key 7 every selected interval; close via the verified window Close button. Only a fully occupied inventory triggers a sale. Enable the integrated cycle below to connect the tested actions; otherwise the monitor stops for a supervised handoff.</p>
 <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="monitorConfirmed"> Key 7 is inventory; the game's Auto Sell junk toggle is OFF.</label>
 <label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="autoCycle"> Enable integrated Auto Sell cycle</label>
-<label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="cycleConsent"> I approve selling all marked junk only when full, accept any key 5 teleport cost, confirm keys 4–7 and M, Auto Hunt level 113–113, calibrated Bolpor, on foot; game Auto Sell OFF.</label>
+<label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="cycleConsent"> I approve selling all marked junk only when full, accept any key 5 teleport cost, confirm keys 4–7 and M, Auto Hunt level 113–113, Bolpor interaction test, on foot; game Auto Sell OFF.</label>
+<label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="useOcr" checked> Use local OCR for Bolpor (no calibration)</label>
 <label for="monitorMinutes">Check interval</label>
 <select id="monitorMinutes"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="20" selected>20 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select>
 <div class="actions" style="margin-top:8px"><button id="monitorStart">Start monitor</button><button class="danger" id="monitorStop">Stop monitor</button><button class="secondary" id="monitorNow">Check now</button></div>
@@ -34,6 +35,9 @@
 <p>Stand beside Bolpor, close the World Map and other dialogs, and inspect Zephyron. The test checks visible page elements only; no calibration or screenshot is used. If a unique interactive Bolpor element is detected, confirm the conditions and click once.</p>
 <div class="actions"><button class="secondary" id="npcDom" disabled>Test Bolpor element once</button></div>
 <p id="npcDomStatus" role="status">Inspect Zephyron to check for a browser element.</p>
+<h2>Bolpor OCR — no calibration</h2>
+<p>When beside Bolpor with his full name visible, inspect and confirm the NPC conditions. Test one exact-name OCR click before starting integrated automation. No sale in this test.</p>
+<div class="actions"><button class="secondary" id="ocrNpc" disabled>Test OCR &amp; interact once</button></div>
 <h2>Optional Bolpor visual recognition</h2>
 <p>Stand beside Bolpor, stop all movement, close all windows and zoom the camera so Bolpor is clearly visible. Add up to three distinct views, including the usual arrival camera angle. In each clear view select a tight rectangle containing Bolpor and his name, then his torso. The safest unique match across views is used; ambiguous or obstructed targets pause the cycle.</p>
 <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="npcConfirmed"> Zephyron is stationary beside Bolpor; Auto Hunt and the game's Auto Sell are OFF.</label>
@@ -62,4 +66,4 @@
 <p id="pilotResult" role="status" aria-live="polite">No live check yet.</p></div>
 <h2>Activity</h2><div id="history" role="log"></div>
 <p class="fine">Delivery is not proof of activation. Chrome may delay alarms or suspend minimized tabs. Stop before typing in game chat. Use only where automation is permitted.</p>
-<script type="module" src="popup.js"></script></body></html>
+<script src="ocr/vendor/tesseract.min.js"></script><script type="module" src="popup.js"></script></body></html>
