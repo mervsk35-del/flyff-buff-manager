@@ -36,7 +36,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.6");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.7");assert.deepEqual(m.permissions,["storage","alarms","activeTab","offscreen"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -460,7 +460,7 @@ function workerFixture({occupied=239,active=true,alreadyOpen=false,readError=fal
     if(m.type==="monitorClose")return {ok:true,slots};if(m.type==="monitorVerifyClosed")return {ok:true};return {ok:false,error:"Unexpected action"};
   },captureVisibleTab:async()=> "data:image/png;base64,AA==",onRemoved:{addListener:()=>{}},onUpdated:{addListener:()=>{}}},
   alarms:{create:async(name,spec)=>alarms.set(name,spec.when),clear:async name=>alarms.delete(name),onAlarm:{addListener:f=>alarmListener=f}}};
- const ctx={chrome,allowed:u=>u===tab.url,validate:rows=>rows,firstDeadlines:()=>[now+300000],dueIndices:()=>[],Date:{now:()=>now},crypto:{randomUUID:()=>"worker-monitor"},decideCycle,phaseLimit,frameSize:()=>({width:100,height:100}),findTemplate:match,fetch:async()=>({blob:async()=>({})}),createImageBitmap:async()=>({width:100,height:100,close:()=>{}}),OffscreenCanvas:class{getContext(){return {drawImage(){},getImageData(){return {};}}}},setTimeout:(f,ms)=>setTimeout(()=>{if(driver&&ms<2000)now+=ms;f();},ms<2000?0:ms),clearTimeout};
+ const ctx={chrome,allowed:u=>u===tab.url,validate:rows=>rows,firstDeadlines:()=>[now+300000],dueIndices:()=>[],Date:{now:()=>now},crypto:{randomUUID:()=>"worker-monitor"},decideCycle,phaseLimit,frameSize:()=>({width:100,height:100}),findTemplate:match,recognizeOffscreen:async()=>match(),fetch:async()=>({blob:async()=>({})}),createImageBitmap:async()=>({width:100,height:100,close:()=>{}}),OffscreenCanvas:class{getContext(){return {drawImage(){},getImageData(){return {};}}}},setTimeout:(f,ms)=>setTimeout(()=>{if(driver&&ms<2000)now+=ms;f();},ms<2000?0:ms),clearTimeout};
  vm.runInNewContext(source("worker.js").replace(/^import .*?;\n/gm,""),ctx);
  const send=m=>new Promise(resolve=>listener(m,{id:"test",url:"ext:popup.html"},resolve));
  return {send,session,local,alarms,messages,tab,cycleTick:()=>ctx.cycleTick(),setActive:v=>tab.active=v,advance:ms=>{now+=ms}};
@@ -748,5 +748,24 @@ test("Bolpor DOM click rejects changed target, missing consent, and active monit
   const f=npcDomFixture(scenario==="monitor"?{monitor:{token:"live"}}:{});assert.equal((await f.send(inspect)).probe.canNpcDom,true);
   if(scenario==="change")f.nodes[0].textContent="Other NPC";
   assert.equal((await f.send({...domClick,npcConfirmed:scenario!=="consent"})).ok,false);assert.deepEqual(f.clicks,[]);
+ }
+});
+
+test("OCR mode can arm the integrated cycle without any saved camera template",async()=>{
+ const f=workerFixture({occupied:240});
+ assert.equal((await f.send({...monitorStart,autoCycle:true,cycleConsent:true,useOcr:true})).ok,true);
+ await f.send({type:"monitorNow"});assert.equal(f.session.cycle.monitor.useOcr,true);
+});
+test("OCR recognition failure pauses safely before any click; successful OCR dispatches once",async()=>{
+ for(const success of [false,true]){
+  const actions=[];
+  const f=workerFixture({occupied:240,match:()=>success?{ok:true,x:.5,y:.5,confidence:95}:{ok:false,reason:"No unique name"},driver:(m,s)=>{
+   if(m.type==="cycleAction"){actions.push(m.action);return {ok:true};}
+   return {ok:true,probe:s.cycle.phase==="npc"?{ready:true,viewport:{width:100,height:100}}:{}};
+  }});
+  await f.send({...monitorStart,autoCycle:true,cycleConsent:true,useOcr:true});await f.send({type:"monitorNow"});
+  f.session.cycle.phase="npc";await f.cycleTick();
+  if(success){assert.deepEqual(actions,["interactBolpor"]);assert.equal(f.session.cycle.phase,"trade");}
+  else{assert.deepEqual(actions,[]);assert.equal(f.session.cycle.paused,true);assert.match(f.session.cycleResult.status,/OCR/);}
  }
 });
