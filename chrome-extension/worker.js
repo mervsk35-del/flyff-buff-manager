@@ -80,6 +80,94 @@ async function startInner(m) {
   if(m.immediate) await tick(); else await schedule(run);
   return {ok:true};
 }
+async function popupClosed(){
+  if(typeof chrome.runtime.getContexts!=="function")throw Error("Chrome cannot verify popup closure.");
+  const contexts=await chrome.runtime.getContexts({contextTypes:["POPUP"],documentUrls:[chrome.runtime.getURL("popup.html")]});
+  return contexts.length===0;
+}
+async function verifyCaptureTab(tabId){
+  const tab=await chrome.tabs.get(tabId);
+  if(!isTarget(tab))throw Error("Keep Zephyron selected and visible.");
+  if(!(await chrome.windows.get(tab.windowId)).focused)throw Error("Keep the game window focused.");
+  return tab;
+}
+async function recoverView(tabId,probe){
+  // Require four continuous seconds with popup closed, and a focused game.
+  const until=Date.now()+14000;let clearSince=null;
+  while(Date.now()<until){
+    await verifyCaptureTab(tabId);
+    if(await popupClosed()){
+      const p=await probe();
+      if(p.ready&&p.focused&&p.viewport?.width&&p.viewport?.height){
+        if(clearSince===null)clearSince=Date.now();
+        if(Date.now()-clearSince>=4000)return p;
+      }else clearSince=null;
+    }else clearSince=null;
+    await sleep(500);
+  }
+  throw Error("Popup or game focus did not remain clear for 4 seconds. No OCR click sent.");
+}
+async function captureHybrid(tabId,probe){
+  const p=await recoverView(tabId,probe),tab=await verifyCaptureTab(tabId);
+  if(!await popupClosed())throw Error("Popup reopened before OCR capture.");
+  const data=await timed(chrome.tabs.captureVisibleTab(tab.windowId,{format:"png"}),5000);
+  if(!data?.startsWith("data:image/png;base64,"))throw Error("Game screenshot unavailable.");
+  if(!await popupClosed())throw Error("Popup reopened during capture. No OCR or click sent.");
+  const match=await recognizeOffscreen(data,p.viewport);
+  if(!match?.ok)throw Error(match?.reason||"OCR match not verified.");
+  if(!Number.isFinite(match.confidence)||match.confidence<85)throw Error("OCR confidence too low.");
+  await verifyCaptureTab(tabId);
+  if(!await popupClosed())throw Error("Popup reopened during OCR. No click sent.");
+  const live=await probe();
+  if(!live.ready||!live.focused||live.viewport?.width!==p.viewport.width||live.viewport?.height!==p.viewport.height)throw Error("Game view changed during OCR. No click sent.");
+  return {x:match.x,y:match.y,confidence:match.confidence,...p.viewport};
+}
+async function startHybrid(m){
+  if(pilotBusy||busy||startBusy||monitorBusy||cycleBusy)throw Error("Another operation is in progress.");
+  pilotBusy=true;let detached=false;
+  const result=async(status,pending=false,extra={})=>chrome.storage.session.set({hybridTest:{status,pending,at:Date.now(),...extra}});
+  try{
+    if(m.npcConfirmed!==true)throw Error("Confirm NPC conditions first.");
+    if(await getRun()||await getCycle()||await getMonitor())throw Error("Stop buffs, monitor and cycle first.");
+    await access();
+    const tab=await chrome.tabs.get(m.tabId);
+    if(!isTarget(tab))throw Error("Select Zephyron first.");
+    const send=async(type,extra={})=>{
+      if(!isTarget(await chrome.tabs.get(tab.id)))throw Error("Zephyron tab changed.");
+      const r=await timed(chrome.tabs.sendMessage(tab.id,{type,expires:Date.now()+2500,...extra},{frameId:0}));
+      if(!r?.ok)throw Error(r?.error||"Hybrid action failed.");
+      return r;
+    };
+    const first=await send("pilotInspect"),nonce=first.probe?.nonce;
+    if(!nonce||!first.probe.map||!Number.isFinite(first.probe.distance)||first.probe.distance<0||first.probe.distance>3||first.probe.flag!=="no flag")throw Error("Leave World Map open at Bolpor within 3 m, with no flag.");
+    if(first.probe.npcAttempt)throw Error("Refresh Zephyron before a new NPC test.");
+    await chrome.storage.local.remove("hybridTestVerified");
+    await send("pilotArrivalClose",{nonce,npcConfirmed:true});
+    await result("Map closed. Waiting for popup to close and game view to recover…",true,{deadline:Date.now()+60000});
+    detached=true;
+    void (async()=>{
+      try{
+        const probe=async()=>{const r=await send("pilotInspect");if(r.probe?.nonce!==nonce)throw Error("Game page changed.");return r.probe;};
+        const match=await captureHybrid(tab.id,probe);
+        if(!await popupClosed())throw Error("Popup reopened before NPC click. No click sent.");
+        await send("pilotHybridClick",{nonce,npcConfirmed:true,...match});
+        for(let i=0;i<6;i++){
+          await sleep(800);
+          const p=await probe();
+          if(p.bolporDialog&&p.canTrade){
+            await chrome.storage.local.set({hybridTestVerified:true});
+            await result("Verified Bolpor dialogue. OCR "+Math.round(match.confidence)+"%. No Trade or sale sent.");
+            return;
+          }
+        }
+        throw Error("One OCR click sent, but Bolpor dialogue was not verified. No retry or Trade.");
+      }catch(e){await result("Stopped: "+e.message);}
+      finally{pilotBusy=false;}
+    })();
+    return {ok:true,queued:true};
+  }catch(e){await result("Stopped: "+e.message);throw e;}
+  finally{if(!detached)pilotBusy=false;}
+}
 async function pilotAction(m){
   if(pilotBusy||busy||startBusy||monitorBusy||cycleBusy)throw Error("Another operation is in progress.");
   pilotBusy=true;
@@ -149,8 +237,9 @@ async function startMonitor(m){
     if(m.autoCycle===true){
       if(m.cycleConsent!==true)throw Error("Confirm the full Auto Sell cycle, junk marks and teleport cost.");
       const {bolporTemplate}=await chrome.storage.local.get("bolporTemplate");
+      if(m.useHybrid===true&&!(await chrome.storage.local.get("hybridTestVerified")).hybridTestVerified)throw Error("Complete the supervised hybrid test first.");
       if(m.useArrival===true&&!(await chrome.storage.local.get("arrivalTestVerified")).arrivalTestVerified)throw Error("Complete the supervised arrival interaction test successfully first.");
-      if(m.useArrival!==true&&m.useOcr!==true&&!bolporTemplate)throw Error("Choose OCR or calibrate Bolpor before enabling the integrated cycle.");
+      if(m.useHybrid!==true&&m.useArrival!==true&&m.useOcr!==true&&!bolporTemplate)throw Error("Choose OCR or calibrate Bolpor before enabling the integrated cycle.");
       if(run&&run.tabId!==tab.id)throw Error("Stop the other character's buff scheduler first.");
       if(run?.rows.some(r=>r.enabled&&Number(r.key)>=4))throw Error("Use only keys 1–3 for buffs during the integrated cycle.");
     }
@@ -158,7 +247,7 @@ async function startMonitor(m){
     await access();
     const probe=await timed(chrome.tabs.sendMessage(tab.id,{type:"monitorProbe"},{frameId:0}));
     if(!probe?.ok||!probe.canvas||!probe.nonce)throw Error(probe?.error||"Reload Zephyron after installing the monitor.");
-    const monitor={tabId:tab.id,nonce:probe.nonce,token:crypto.randomUUID(),minutes:m.minutes,autoCycle:m.autoCycle===true,useOcr:m.useArrival!==true&&m.useOcr===true,useArrival:m.useArrival===true,nextAt:Date.now()+m.minutes*60000};
+    const monitor={tabId:tab.id,nonce:probe.nonce,token:crypto.randomUUID(),minutes:m.minutes,autoCycle:m.autoCycle===true,useOcr:m.useArrival!==true&&m.useOcr===true,useArrival:m.useArrival===true,useHybrid:m.useHybrid===true,nextAt:Date.now()+m.minutes*60000};
     await chrome.storage.local.set({monitorMinutes:m.minutes});
     await chrome.storage.session.set({monitor,monitorResult:{status:"Waiting for first check",at:Date.now()}});
     await chrome.alarms.create(MONITOR_ALARM,{when:monitor.nextAt});
@@ -251,7 +340,7 @@ async function cycleTick(){
    await still();if(c.notBefore>Date.now()){await sleep(750);continue;}
    if(Date.now()-c.phaseAt>phaseLimit(c.phase))throw Error("Timed out at "+c.phase+". No automatic retry.");
    const p=(await send("cycleProbe")).probe;
-   const d=decideCycle(c.phase,p,c.monitor.useArrival===true);
+   const d=decideCycle(c.phase,p,c.monitor.useArrival===true||c.monitor.useHybrid===true,c.monitor.useHybrid===true);
    if(d.halt)throw Error(d.halt);
    if(d.pause){
     c.paused=true;c.phase=d.next;c.phaseAt=Date.now();
@@ -277,6 +366,18 @@ async function cycleTick(){
    if(d.sale)c.sale=d.sale;
    if(d.action){
     let extra={action:d.action};
+    if(d.action==="interactBolporHybrid"){
+     try{
+      const match=await captureHybrid(c.tabId,async()=>{await still();return (await send("cycleProbe")).probe;});
+      await still();
+      if(!await popupClosed())throw Error("Popup reopened before NPC click.");
+      extra={...extra,...match};
+     }catch(e){
+      c.paused=true;c.phase="arrivalRecovery";c.phaseAt=Date.now();
+      await still();await chrome.storage.session.set({cycle:c,cycleResult:{status:"Paused: hybrid OCR: "+e.message+" Open Bolpor dialogue manually, then Resume. No automatic retry.",phase:c.phase,sale:c.sale??null}});
+      await chrome.alarms.clear(CYCLE_ALARM);return;
+     }
+    }
     if(d.action==="interactBolpor"){
      const {bolporTemplate}=await chrome.storage.local.get("bolporTemplate");
      const tab=await chrome.tabs.get(c.tabId);if(!isTarget(tab))throw Error("Zephyron not active.");
@@ -323,6 +424,7 @@ async function resumeCycle(){
 chrome.runtime.onMessage.addListener((m,sender,respond)=>{
   if(sender.id!==chrome.runtime.id || sender.url!==chrome.runtime.getURL("popup.html")) return;
   (async()=>{
+    if(m.type==="pilotHybridStart")return startHybrid(m);
     if(m.type==="start") return start(m);
     if(m.type==="monitorStart")return startMonitor(m);
     if(m.type==="cycleStop"){await endCycle("Stopped by user — no further actions.");return {ok:true};}
