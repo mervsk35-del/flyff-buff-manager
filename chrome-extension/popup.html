@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flyff Buff Manager</title>
 <link rel="stylesheet" href="popup.css"></head><body>
-<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.5.9</p></div><span id="status">Stopped</span></header>
+<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.5.10</p></div><span id="status">Stopped</span></header>
 <p class="notice" id="target">Open the Echoes of Madrigal play page.</p>
 <div class="head"><span>On</span><span>Buff</span><span>Key</span><span>Min</span><span>Sec</span><span>Delay</span></div>
 <div id="rows"></div>
@@ -14,12 +14,14 @@
 <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="monitorConfirmed"> Key 7 is inventory; the game's Auto Sell junk toggle is OFF.</label>
 <label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="autoCycle"> Enable integrated Auto Sell cycle</label>
 <label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="cycleConsent"> I approve selling all marked junk only when full, accept any key 5 teleport cost, confirm keys 4–7 and M, Auto Hunt level 113–113, Bolpor interaction test, on foot; game Auto Sell OFF.</label>
-<label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="useOcr" checked> Use local OCR for Bolpor (no calibration)</label>
+<label for="npcMethod">Bolpor interaction method</label>
+<select id="npcMethod"><option value="arrival" selected>Arrival test (no OCR or calibration)</option><option value="ocr">Local OCR (experimental)</option><option value="template">Saved visual calibration</option></select>
+<p id="arrivalEligibility" class="fine">Arrival mode requires the supervised test below to succeed first.</p>
 <label for="monitorMinutes">Check interval</label>
 <select id="monitorMinutes"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="20" selected>20 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select>
 <div class="actions" style="margin-top:8px"><button id="monitorStart">Start monitor</button><button class="danger" id="monitorStop">Stop monitor</button><button class="secondary" id="monitorNow">Check now</button></div>
 <p id="monitorStatus" role="status" aria-live="polite"></p>
-<p class="fine">Keep Zephyron active and visible; do not move the character or camera during a cycle. The cycle can pause for an unrecognized Close button or weak Bolpor match. Only while paused for Bolpor recognition, adjust the camera (or open Bolpor’s dialogue manually), then Resume cycle. Stop does not undo completed actions.</p>
+<p class="fine">Keep Zephyron active and visible; do not move the character or camera during a cycle. The cycle can pause for an unrecognized Close button or missed NPC click. In arrival mode, open the verified Bolpor dialogue manually before Resume; no automatic retry. Stop does not undo completed actions.</p>
 <h2>Integrated cycle</h2>
 <p id="cycleStatus" role="status" aria-live="polite">Not started.</p>
 <div class="actions"><button id="cycleResume" class="secondary" disabled>Resume cycle</button><button id="cycleStop" class="danger" disabled>Stop cycle</button></div>
@@ -35,9 +37,14 @@
 <p>Stand beside Bolpor, close the World Map and other dialogs, and inspect Zephyron. The test checks visible page elements only; no calibration or screenshot is used. If a unique interactive Bolpor element is detected, confirm the conditions and click once.</p>
 <div class="actions"><button class="secondary" id="npcDom" disabled>Test Bolpor element once</button></div>
 <p id="npcDomStatus" role="status">Inspect Zephyron to check for a browser element.</p>
-<h2>Bolpor OCR — no calibration</h2>
-<p>When beside Bolpor with his full name visible, confirm the NPC conditions. The OCR button inspects automatically. Test one exact-name OCR click before starting integrated automation. No sale in this test.</p>
+<h2>Bolpor arrival test — no OCR or calibration</h2>
+<p>Leave World Map open with the exact Bolpor shop result within 3 m, no active route flag. Confirm the conditions below. The test closes the map and sends one estimated canvas click, then verifies Bolpor’s dialogue. It does not open Trade or sell. If it misses, no retry is sent.</p>
 <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="npcConfirmed"> Zephyron is stationary beside Bolpor; Auto Hunt and the game's Auto Sell are OFF.</label>
+<div class="actions"><button class="secondary" id="arrivalNpc" disabled>Test arrival &amp; interact once</button></div>
+<p id="arrivalStatus" role="status" aria-live="polite">Waiting for supervised test.</p>
+<h2>Optional Bolpor OCR</h2>
+<p>When beside Bolpor with his full name visible, confirm the NPC conditions. The OCR button inspects automatically. Test one exact-name OCR click before starting integrated automation. No sale in this test.</p>
+
 <div class="actions"><button class="secondary" id="ocrNpc" disabled>Test OCR &amp; interact once</button></div>
 <p id="ocrAvailability" role="status">Checking conditions…</p><p id="ocrResult" role="status" aria-live="polite"></p>
 <h2>Optional Bolpor visual recognition</h2>
