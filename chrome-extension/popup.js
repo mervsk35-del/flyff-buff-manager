@@ -26,9 +26,11 @@ function read() {return controls.map(c=>({enabled:c.enabled.checked,name:c.name.
 function msg(text,error=false){$("message").textContent=text;$("message").classList.toggle("error",error);}
 async function refresh(){
   const {run,history=[],monitor,monitorResult,cycle,cycleResult}=await chrome.storage.session.get(["run","history","monitor","monitorResult","cycle","cycleResult"]);
-  $("monitorStart").disabled=!!monitor||!!cycle||pending||pilotPending||monitorPending||!$("monitorConfirmed").checked||($("autoCycle").checked&&!$("cycleConsent").checked)||!allowed(activeTab?.url);
-  if(monitor||cycle){$("useOcr").checked=!!(cycle?.monitor?.useOcr??monitor?.useOcr);$("autoCycle").checked=!!cycle||!!monitor?.autoCycle;$("cycleConsent").checked=$("autoCycle").checked;}
-  $("autoCycle").disabled=!!monitor||!!cycle||monitorPending;$("useOcr").disabled=!!monitor||!!cycle||monitorPending;
+  const {arrivalTestVerified}=await chrome.storage.local.get("arrivalTestVerified");
+  $("arrivalEligibility").textContent=arrivalTestVerified?"Supervised arrival dialogue verified.":"Arrival mode requires a successful supervised arrival test below.";
+  $("monitorStart").disabled=!!monitor||!!cycle||pending||pilotPending||monitorPending||!$("monitorConfirmed").checked||($("autoCycle").checked&&(!$("cycleConsent").checked||($("npcMethod").value==="arrival"&&!arrivalTestVerified)))||!allowed(activeTab?.url);
+  if(monitor||cycle){$("npcMethod").value=(cycle?.monitor?.useArrival??monitor?.useArrival)?"arrival":(cycle?.monitor?.useOcr??monitor?.useOcr)?"ocr":"template";$("autoCycle").checked=!!cycle||!!monitor?.autoCycle;$("cycleConsent").checked=$("autoCycle").checked;}
+  $("autoCycle").disabled=!!monitor||!!cycle||monitorPending;$("npcMethod").disabled=!!monitor||!!cycle||monitorPending;
   $("cycleConsent").disabled=!!monitor||!!cycle||monitorPending;
   $("cycleResume").disabled=!cycle?.paused||monitorPending||cycle.tabId!==activeTab?.id;
   $("cycleStop").disabled=!cycle||monitorPending;
@@ -59,6 +61,7 @@ async function refresh(){
   $("npcDom").disabled=npcDisabled||!pilotPermissions.canNpcDom;
   const ocrBlocked=ocrBlockReason({run,cycle,monitor,pending,pilotPending,monitorPending,npcCapture,confirmed:$("npcConfirmed").checked,gameAllowed:allowed(activeTab?.url)});
   $("ocrNpc").disabled=!!ocrBlocked;
+  $("arrivalNpc").disabled=!!ocrBlocked;
   $("ocrAvailability").textContent=ocrBlocked||"Ready — clicking will inspect Zephyron automatically.";
   $("captureNpc").disabled=npcDisabled;$("calibrateNpc").disabled=npcDisabled||viewCount>=MAX_VIEWS;$("autoNpc").disabled=npcDisabled||!viewCount;
   $("forgetNpc").disabled=!!run||!!cycle||!!monitor||pending||pilotPending||!!npcCapture||!npcTemplate;
@@ -74,7 +77,7 @@ async function monitorAction(type){
   monitorPending=true;pilotNonce=null;
   try{
     await refresh();
-    const r=await chrome.runtime.sendMessage({type,tabId:activeTab?.id,minutes:Number($("monitorMinutes").value),confirmed:$("monitorConfirmed").checked,autoCycle:$("autoCycle").checked,cycleConsent:$("cycleConsent").checked,useOcr:$("useOcr").checked});
+    const r=await chrome.runtime.sendMessage({type,tabId:activeTab?.id,minutes:Number($("monitorMinutes").value),confirmed:$("monitorConfirmed").checked,autoCycle:$("autoCycle").checked,cycleConsent:$("cycleConsent").checked,useOcr:$("npcMethod").value==="ocr",useArrival:$("npcMethod").value==="arrival"});
     if(!r?.ok)throw Error(r?.error||"Inventory monitor unavailable.");
   }catch(e){msg(e.message,true);}
   finally{monitorPending=false;await refresh();}
@@ -100,6 +103,19 @@ function frameFromImage(img,c){
   const canvas=document.createElement("canvas");canvas.width=width;canvas.height=height;
   const ctx=canvas.getContext("2d",{willReadFrequently:true});
   ctx.drawImage(img,0,0,width,height);return ctx.getImageData(0,0,width,height);
+}
+async function arrivalTest(){
+  if(pending||pilotPending||monitorPending||!$("npcConfirmed").checked)return;
+  pilotPending=true;pilotNonce=null;
+  $("arrivalStatus").textContent="Checking map arrival and attempting one interaction…";
+  try{
+    await refresh();
+    const r=await chrome.runtime.sendMessage({type:"pilotArrivalTest",tabId:activeTab?.id,npcConfirmed:true});
+    if(!r?.ok||!r.arrivalVerified)throw Error(r?.error||"Arrival test unverified.");
+    pilotPermissions=r.probe;pilotNonce=r.probe.nonce;
+    $("arrivalStatus").textContent="Verified Bolpor dialogue. You can confirm Auto Sell OFF and open Trade separately. No sale sent.";
+  }catch(e){$("arrivalStatus").textContent="Stopped: "+e.message;}
+  finally{pilotPending=false;$("npcConfirmed").checked=false;await refresh();}
 }
 async function captureNpc(mode="manual"){
   if(pending||pilotPending||monitorPending||npcCapture||(mode!=="ocr"&&!pilotNonce))return;
@@ -226,6 +242,8 @@ async function pilotAction(type){
   $("npcConfirmed").onchange=()=>refresh();
   $("npcDom").onclick=()=>pilotAction("pilotNpcDom");
   $("ocrNpc").onclick=()=>captureNpc("ocr");
+  $("arrivalNpc").onclick=arrivalTest;
+  $("npcMethod").onchange=()=>refresh();
   $("captureNpc").onclick=()=>captureNpc("manual");
   $("calibrateNpc").onclick=()=>captureNpc("calibrate");
   $("autoNpc").onclick=()=>captureNpc("auto");
