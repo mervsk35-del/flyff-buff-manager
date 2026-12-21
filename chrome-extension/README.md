@@ -156,3 +156,14 @@ Stop all automation and stand by Bolpor with the full name visible. Inspect, con
 
 ### v1.5.8 — OCR test button activation fix
 The OCR test no longer requires an existing popup-local inspection nonce or the preceding Inspect Zephyron action, which can be lost when Chrome closes its popup. The button displays a specific reason when disabled and makes a fresh read-only inspection immediately on click. The worker still verifies the Zephyron tab, explicit confirmation, no running monitor/buffs/cycle, a fresh page nonce, and a ready scene before capturing; previous click attempts still require a page reload. The test result is displayed directly below the OCR button. No change to OCR matching or integrated sale logic.
+
+## v1.5.9 OCR gold-text refinement beta
+Retains the original full-scene check. If it cannot find a unique exact
+high-confidence label, a bounded central gold-text scan may propose an exact
+name at lower confidence. This proposal never clicks. A separately enlarged,
+isolated gold-text region must independently pass the original exact standalone
+85% confidence guard. Multiple proposals or weak confirmation stop the test.
+No fixed NPC position or saved camera calibration is used; recognition still
+requires a visible name near the centre of the scene. Native Tesseract testing
+on the provided screenshot recognized the isolated label; the bundled browser
+OCR has not been verified on the live game. Existing one-click guards remain.
