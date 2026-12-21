@@ -36,7 +36,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.7");assert.deepEqual(m.permissions,["storage","alarms","activeTab","offscreen"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.8");assert.deepEqual(m.permissions,["storage","alarms","activeTab","offscreen"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
