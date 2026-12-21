@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {makeTemplate,findTemplate,frameSize} from "./recognition.mjs";
+import {makeTemplate,findTemplate,frameSize,templateViews,addTemplateView,MAX_VIEWS} from "./recognition.mjs";
 function frame(width=160,height=100){
  const data=new Uint8ClampedArray(width*height*4);
  for(let i=0;i<data.length;i+=4){data[i]=25;data[i+1]=60;data[i+2]=80;data[i+3]=255;}
@@ -42,4 +42,42 @@ test("calibration rejects plain region, too small or outside click",()=>{
  const f=frame();assert.throws(()=>makeTemplate(f,pt(f,12,10),pt(f,44,42),pt(f,28,30)),/little visual detail/);
  paint(f,12,10);assert.throws(()=>makeTemplate(f,pt(f,12,10),pt(f,20,20),pt(f,16,15)),/tight/);
  assert.throws(()=>makeTemplate(f,pt(f,12,10),pt(f,44,42),pt(f,80,30)),/inside/);
+});
+
+function alternate(f,x,y,w=32,h=32){
+ paint(f,x,y,w,h);
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+  const k=4*((y+j)*f.width+x+i);
+  for(let c=0;c<3;c++)f.data[k+c]=255-f.data[k+c];
+ }
+}
+function alternateCalibration(){
+ const f=frame();alternate(f,12,10);
+ return makeTemplate(f,pt(f,12,10),pt(f,44,42),pt(f,28,30));
+}
+test("legacy calibration preserved when adding distinct views; cap enforced",()=>{
+ const first=calibration(),second=alternateCalibration();
+ assert.deepEqual(templateViews(first),[first]);
+ const bank=addTemplateView(first,second);
+ assert.deepEqual(bank,[first,second]);
+ assert.equal(addTemplateView(bank,first).length,MAX_VIEWS);
+ assert.throws(()=>addTemplateView([...bank,first],second),/Three views/);
+ assert.equal(templateViews([{},null,first]).length,1);
+});
+test("second view recognizes a scene that the legacy view alone cannot",()=>{
+ const f=frame();alternate(f,94,52);
+ assert.equal(findTemplate(f,calibration()).ok,false);
+ const match=findTemplate(f,[calibration(),alternateCalibration()]);
+ assert.equal(match.ok,true,JSON.stringify(match));assert.equal(match.viewsChecked,2);
+ assert.ok(Math.abs(match.x-(94+16)/160)<.02);
+});
+test("different accepted view locations never trigger a click",()=>{
+ const f=frame();paint(f,12,10);alternate(f,94,52);
+ const match=findTemplate(f,[calibration(),alternateCalibration()]);
+ assert.equal(match.ok,false,JSON.stringify(match));assert.match(match.reason,/disagree|more than one/i);
+});
+test("multi-view agreement accepts same location; hidden target still fails",()=>{
+ const f=frame();paint(f,94,52);
+ assert.equal(findTemplate(f,[calibration(),calibration()]).ok,true);
+ assert.equal(findTemplate(frame(),[calibration(),alternateCalibration()]).ok,false);
 });
