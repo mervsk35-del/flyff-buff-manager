@@ -5,7 +5,7 @@ const wait=()=>({wait:true});
 const halt=reason=>({halt:reason});
 const pause=(reason,next)=>({pause:reason,next});
 export const phaseLimit=phase=>["townArrive","farmArrive"].includes(phase)?10*60000:phase==="verifyHunt"?90000:phase==="verifySale"?30000:60000;
-export function decideCycle(phase,p,arrival=false){
+export function decideCycle(phase,p,arrival=false,hybrid=false){
  switch(phase){
   case "full":return p.slots&&p.slots.occupied===p.slots.capacity?(p.canCloseInventory?action("closeFullInventory","huntOpen"):pause("Full inventory verified. Close Inventory manually, then Resume.","huntOpen")):halt("Full inventory no longer verified.");
   case "huntOpen":return p.ready?action("openHuntBefore","huntStop"):wait();
@@ -21,8 +21,8 @@ export function decideCycle(phase,p,arrival=false){
   case "townArrive":return p.nearby&&p.flag==="no flag"?next("townClose"):wait();
   case "townClose":if(arrival&&p.nearby&&p.flag==="no flag"&&(!(Number.isFinite(p.distance)&&p.distance<=3)||!p.canCloseMap))return pause("Arrival click needs Bolpor within 3 m and a verified map Close. Open Bolpor dialogue manually, then Resume.","arrivalRecovery");return p.nearby&&p.flag==="no flag"?(p.canCloseMap?action("closeTownMap","npc"):pause("Bolpor nearby. Close World Map manually, then Resume.","npc")):wait();
   case "npcRecovery":return p.canTrade&&p.bolporDialog&&!p.unsafe?next("trade"):p.ready?next("npc"):wait();
-  case "npc":return p.ready?(arrival?action("interactBolporArrival","arrivalVerify",3500):action("interactBolpor","trade")):wait();
-  case "arrivalVerify":return p.canTrade&&p.bolporDialog&&!p.unsafe?next("trade"):pause("Estimated click did not verify Bolpor dialogue. No retry or sale. Open Bolpor dialogue manually, then Resume.","arrivalRecovery");
+  case "npc":return p.ready?(arrival?action(hybrid?"interactBolporHybrid":"interactBolporArrival","arrivalVerify",3500):action("interactBolpor","trade")):wait();
+  case "arrivalVerify":return p.canTrade&&p.bolporDialog&&!p.unsafe?next("trade"):pause("NPC click did not verify Bolpor dialogue. No retry or sale. Open Bolpor dialogue manually, then Resume.","arrivalRecovery");
   case "arrivalRecovery":return p.canTrade&&p.bolporDialog&&!p.unsafe?next("trade"):wait();
   case "trade":return p.canTrade&&(!arrival||p.bolporDialog)?action("openTrade","sell"):wait();
   case "sell":return p.bolporShop&&p.inventoryVerified&&p.slots&&p.slots.occupied!==p.slots.capacity?halt("Inventory is not full. Nothing sold."):p.canSell&&p.saleStats&&p.saleStats.occupied===p.saleStats.capacity?action("sellJunk","verifySale"):wait();
