@@ -89,6 +89,32 @@ async function pilotAction(m){
     const tab=await chrome.tabs.get(m.tabId);
     if(!tab.active||!allowed(tab.url)||!/^Zephyron\s*[-–—]\s*Echoes of Madrigal$/i.test((tab.title||"").trim()))throw Error("Select Zephyron's game tab first.");
     await access();
+    if(m.type==="pilotArrivalTest"){
+      if(m.npcConfirmed!==true)throw Error("Confirm NPC conditions before testing.");
+      const send=async(type,extra={})=>{
+        const current=await chrome.tabs.get(tab.id);
+        if(!isTarget(current)||current.url!==tab.url)throw Error("Zephyron tab changed.");
+        const r=await timed(chrome.tabs.sendMessage(tab.id,{type,expires:Date.now()+2500,...extra},{frameId:0}));
+        if(!r?.ok)throw Error(r?.error||"Arrival action unavailable.");
+        return r;
+      };
+      const first=await send("pilotInspect"),nonce=first.probe?.nonce;
+      if(!nonce||!first.probe.map||!Number.isFinite(first.probe.distance)||first.probe.distance>3||first.probe.flag!=="no flag")throw Error("Open World Map, search Bolpor, and wait until within 3 m with no flag.");
+      await chrome.storage.local.remove("arrivalTestVerified");
+      await send("pilotArrivalClose",{nonce,npcConfirmed:true});
+      await sleep(1000);
+      await send("pilotArrivalClick",{nonce,npcConfirmed:true});
+      for(let i=0;i<5;i++){
+        await sleep(800);
+        const r=await send("pilotInspect");
+        if(r.probe?.nonce!==nonce)throw Error("Game page changed. No further action.");
+        if(r.probe.bolporDialog&&r.probe.canTrade){
+          await chrome.storage.local.set({arrivalTestVerified:true});
+          return {...r,arrivalVerified:true};
+        }
+      }
+      throw Error("One estimated click sent, but Bolpor dialogue not verified. No retry or Trade. Reopen the map or manually interact.");
+    }
     const result=await timed(chrome.tabs.sendMessage(tab.id,{type:m.type,nonce:m.nonce,autoSellOff:m.autoSellOff===true,junkReviewed:m.junkReviewed===true,azriaConfirmed:m.azriaConfirmed===true,farmConfirmed:m.farmConfirmed===true,huntConfirmed:m.huntConfirmed===true,npcConfirmed:m.npcConfirmed===true,captureToken:m.captureToken,x:m.x,y:m.y,expires:Date.now()+2500},{frameId:0}));
     if(!result?.ok)throw Error(result?.error||"Reload Zephyron after installing the pilot.");
     if(m.type==="pilotCaptureNpc"){
@@ -123,7 +149,8 @@ async function startMonitor(m){
     if(m.autoCycle===true){
       if(m.cycleConsent!==true)throw Error("Confirm the full Auto Sell cycle, junk marks and teleport cost.");
       const {bolporTemplate}=await chrome.storage.local.get("bolporTemplate");
-      if(m.useOcr!==true&&!bolporTemplate)throw Error("Choose OCR or calibrate Bolpor before enabling the integrated cycle.");
+      if(m.useArrival===true&&!(await chrome.storage.local.get("arrivalTestVerified")).arrivalTestVerified)throw Error("Complete the supervised arrival interaction test successfully first.");
+      if(m.useArrival!==true&&m.useOcr!==true&&!bolporTemplate)throw Error("Choose OCR or calibrate Bolpor before enabling the integrated cycle.");
       if(run&&run.tabId!==tab.id)throw Error("Stop the other character's buff scheduler first.");
       if(run?.rows.some(r=>r.enabled&&Number(r.key)>=4))throw Error("Use only keys 1–3 for buffs during the integrated cycle.");
     }
@@ -131,7 +158,7 @@ async function startMonitor(m){
     await access();
     const probe=await timed(chrome.tabs.sendMessage(tab.id,{type:"monitorProbe"},{frameId:0}));
     if(!probe?.ok||!probe.canvas||!probe.nonce)throw Error(probe?.error||"Reload Zephyron after installing the monitor.");
-    const monitor={tabId:tab.id,nonce:probe.nonce,token:crypto.randomUUID(),minutes:m.minutes,autoCycle:m.autoCycle===true,useOcr:m.useOcr===true,nextAt:Date.now()+m.minutes*60000};
+    const monitor={tabId:tab.id,nonce:probe.nonce,token:crypto.randomUUID(),minutes:m.minutes,autoCycle:m.autoCycle===true,useOcr:m.useArrival!==true&&m.useOcr===true,useArrival:m.useArrival===true,nextAt:Date.now()+m.minutes*60000};
     await chrome.storage.local.set({monitorMinutes:m.minutes});
     await chrome.storage.session.set({monitor,monitorResult:{status:"Waiting for first check",at:Date.now()}});
     await chrome.alarms.create(MONITOR_ALARM,{when:monitor.nextAt});
@@ -224,7 +251,7 @@ async function cycleTick(){
    await still();if(c.notBefore>Date.now()){await sleep(750);continue;}
    if(Date.now()-c.phaseAt>phaseLimit(c.phase))throw Error("Timed out at "+c.phase+". No automatic retry.");
    const p=(await send("cycleProbe")).probe;
-   const d=decideCycle(c.phase,p);
+   const d=decideCycle(c.phase,p,c.monitor.useArrival===true);
    if(d.halt)throw Error(d.halt);
    if(d.pause){
     c.paused=true;c.phase=d.next;c.phaseAt=Date.now();
@@ -302,7 +329,7 @@ chrome.runtime.onMessage.addListener((m,sender,respond)=>{
     if(m.type==="cycleResume")return resumeCycle();
     if(m.type==="monitorStop"){if(monitorBusy)throw Error("Wait for the current inventory check to finish.");await stopMonitor();return {ok:true};}
     if(m.type==="monitorNow")return monitorTick(true);
-    if(["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk","pilotReturnAzria","pilotSearchFarm","pilotRouteFarm","pilotOpenHunt","pilotStartHunt","pilotCaptureNpc","pilotClickNpc","pilotNpcDom"].includes(m.type))return pilotAction(m);
+    if(["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk","pilotReturnAzria","pilotSearchFarm","pilotRouteFarm","pilotOpenHunt","pilotStartHunt","pilotCaptureNpc","pilotClickNpc","pilotNpcDom","pilotArrivalTest"].includes(m.type))return pilotAction(m);
     if(m.type==="stop"){await stop();return {ok:true};}
     if(m.type==="save"){validate(m.rows);await chrome.storage.local.set({settings:{rows:m.rows,immediate:!!m.immediate}});return {ok:true};}
     return {ok:false,error:"Unknown request"};
