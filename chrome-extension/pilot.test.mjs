@@ -36,7 +36,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.9");assert.deepEqual(m.permissions,["storage","alarms","activeTab","offscreen"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.10");assert.deepEqual(m.permissions,["storage","alarms","activeTab","offscreen"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -93,7 +93,7 @@ test("expired travel authorization cannot click",async()=>{
 });
 
 const mapAction={...menu,type:"pilotMap"},searchAction={...menu,type:"pilotSearchBolpor"},routeAction={...menu,type:"pilotRouteBolpor"},stopAction={...menu,type:"pilotStopRoute"};
-function mapTree({query="Bolpor",distance=70,flag="",duplicate=false,kind="Shop",otherFocus=false,nameText="Bolpor"}={}){
+function mapTree({query="Bolpor",distance=70,flag="",duplicate=false,kind="Shop",otherFocus=false,nameText="Bolpor",mapClose=false}={}){
  let counter=0,clicks=[],events=[],all=[];
  class InputElement {
    constructor(){this._value=query;}
@@ -116,7 +116,7 @@ function mapTree({query="Bolpor",distance=70,flag="",duplicate=false,kind="Shop"
  const input=node("input","",[],new InputElement());input.type="text";
  const name=node("span",nameText),dist=node("small",kind+", "+distance+" m"),row=node("div","",[name,dist]);
  const flagNode=node("span",flag);
- const panel=node("div","",[node("h1","World Map"),node("span","Search"),input,row,...(duplicate?[node("span",nameText)]:[]),node("span","Legend"),node("button","Find me"),flagNode,node("button","Stop")]);
+ const panel=node("div","",[node("h1","World Map"),node("span","Search"),input,row,...(duplicate?[node("span",nameText)]:[]),node("span","Legend"),node("button","Find me"),flagNode,node("button","Stop"),...(mapClose?[node("button","×")]:[])]);
  const body=node("body","",[panel]);
  const document={body,documentElement:{},activeElement:otherFocus?{matches:()=>true}:input,querySelectorAll:q=>body.querySelectorAll(q),elementFromPoint:(x,y)=>all.find(n=>{const r=n.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})};
  return {document,InputElement,input,clicks,events,flagNode,dist,name};
@@ -448,12 +448,12 @@ test("only full inventory may enable live native sale",async()=>{
  }
 });
 
-function workerFixture({occupied=239,active=true,alreadyOpen=false,readError=false,run=null,template=null,driver=null,match=()=>({ok:true,x:.5,y:.5})}={}){
+function workerFixture({occupied=239,active=true,alreadyOpen=false,readError=false,run=null,template=null,driver=null,match=()=>({ok:true,x:.5,y:.5}),arrivalVerified=false}={}){
  let listener,alarmListener,now=100000,tab={id:1,active:true,url:"https://echoesofmadrigal.com/play/next/",title:"Zephyron - Echoes of Madrigal"};
- const session={...(run?{run}:{})},local={...(template?{bolporTemplate:template}:{})},alarms=new Map(),messages=[];
+ const session={...(run?{run}:{})},local={...(template?{bolporTemplate:template}:{}),...(arrivalVerified?{arrivalTestVerified:true}:{})},alarms=new Map(),messages=[];
  const store=obj=>({get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).map(k=>[k,structuredClone(obj[k])])),set:async data=>Object.assign(obj,structuredClone(data)),remove:async k=>delete obj[k],setAccessLevel:async()=>{}});
  const chrome={runtime:{id:"test",getURL:x=>"ext:"+x,onMessage:{addListener:f=>listener=f},onStartup:{addListener:()=>{}},onInstalled:{addListener:()=>{}}},storage:{session:store(session),local:store(local)},
-  tabs:{get:async()=>({...tab}),sendMessage:async(id,m)=>{messages.push(m.type);if(driver&&["cycleProbe","cycleAction","probe"].includes(m.type))return driver(m,session);const slots={occupied,capacity:240,locked:40};
+  tabs:{get:async()=>({...tab}),sendMessage:async(id,m)=>{messages.push(m.type);if(driver&&(["cycleProbe","cycleAction","probe"].includes(m.type)||m.type.startsWith("pilot")))return driver(m,session);const slots={occupied,capacity:240,locked:40};
     if(m.type==="monitorProbe")return {ok:true,canvas:true,nonce:"page"};
     if(m.type==="monitorOpen")return alreadyOpen?{ok:true,opened:false,slots}:{ok:true,opened:true};
     if(m.type==="monitorRead")return readError?{ok:false,error:"Unreadable"}:{ok:true,slots};
@@ -768,4 +768,81 @@ test("OCR recognition failure pauses safely before any click; successful OCR dis
   if(success){assert.deepEqual(actions,["interactBolpor"]);assert.equal(f.session.cycle.phase,"trade");}
   else{assert.deepEqual(actions,[]);assert.equal(f.session.cycle.paused,true);assert.match(f.session.cycleResult.status,/OCR/);}
  }
+});
+
+test("supervised arrival checks exact map result, closes map, then attempts one canvas click",async()=>{
+ const f=fixture(),clear={...f.document};
+ const tree=mapTree({distance:3,mapClose:true});Object.assign(f.document,tree.document);
+ const close={...menu,type:"pilotArrivalClose",npcConfirmed:true},click={...menu,type:"pilotArrivalClick",npcConfirmed:true};
+ await f.send(inspect);assert.equal((await f.send(close)).ok,true);assert.deepEqual(tree.clicks,["×"]);
+ Object.assign(f.document,clear);assert.equal((await f.send(click)).ok,true);assert.equal(f.events.length,5);
+ assert.equal((await f.send(click)).ok,false);assert.equal(f.events.length,5);
+});
+test("arrival refuses missing map proof, far distance, active flag, or expired proof",async()=>{
+ for(const opts of [{distance:4},{distance:3,flag:"Flag: 3832, 4357 3 m away"},{distance:3,kind:"Monster"},{distance:3,mapClose:false}]){
+  const tree=mapTree({mapClose:true,...opts}),f=fixture({tree});
+  await f.send(inspect);assert.equal((await f.send({...menu,type:"pilotArrivalClose",npcConfirmed:true})).ok,false);assert.deepEqual(tree.clicks,[]);assert.deepEqual(f.events,[]);
+ }
+ const f=fixture();assert.equal((await f.send({...menu,type:"pilotArrivalClick",npcConfirmed:true})).ok,false);assert.deepEqual(f.events,[]);
+ const g=fixture(),clear={...g.document};Object.assign(g.document,mapTree({distance:3,mapClose:true}).document);
+ await g.send(inspect);assert.equal((await g.send({...menu,type:"pilotArrivalClose",npcConfirmed:true})).ok,true);
+ Object.assign(g.document,clear);g.advance(21000);
+ assert.equal((await g.send({...menu,type:"pilotArrivalClick",npcConfirmed:true,expires:125000})).ok,false);assert.deepEqual(g.events,[]);
+});
+test("arrival mode requires successful supervised proof but no OCR or calibration",async()=>{
+ const input={...monitorStart,autoCycle:true,cycleConsent:true,useArrival:true};
+ const a=workerFixture();assert.equal((await a.send(input)).ok,false);
+ const b=workerFixture({arrivalVerified:true,occupied:240});assert.equal((await b.send(input)).ok,true);
+ await b.send({type:"monitorNow"});assert.equal(b.session.cycle.monitor.useArrival,true);assert.equal(b.session.cycle.monitor.useOcr,false);
+});
+test("supervised worker verifies actual dialogue and never opens trade or sells",async()=>{
+ for(const correct of [true,false]){
+  let inspected=false;
+  const f=workerFixture({driver:(m)=>{
+    if(m.type==="pilotInspect"){if(!inspected){inspected=true;return {ok:true,probe:{nonce:"page",map:true,distance:3,flag:"no flag"}};}
+     return {ok:true,probe:{nonce:"page",bolporDialog:correct,canTrade:correct}};}
+    if(["pilotArrivalClose","pilotArrivalClick"].includes(m.type))return {ok:true};
+    throw Error("Unexpected action");
+  }});
+  const r=await f.send({type:"pilotArrivalTest",tabId:1,npcConfirmed:true});
+  assert.equal(r.ok,correct);assert.equal(!!f.local.arrivalTestVerified,correct);
+  assert.equal(f.messages.filter(x=>x==="pilotArrivalClick").length,1);
+  assert.ok(!f.messages.includes("pilotTradeBolpor")&&!f.messages.includes("pilotSellJunk"));
+ }
+});
+test("integrated arrival uses exactly one estimated click, only verified dialogue enables Trade",()=>{
+ const ready={ready:true};
+ assert.equal(decideCycle("npc",ready,true).action,"interactBolporArrival");
+ assert.equal(decideCycle("npc",ready,true).next,"arrivalVerify");
+ assert.equal(decideCycle("townClose",{nearby:true,flag:"no flag",distance:4,canCloseMap:true},true).next,"arrivalRecovery");
+ assert.equal(decideCycle("arrivalVerify",{canTrade:true,bolporDialog:true},true).next,"trade");
+ assert.equal(decideCycle("arrivalVerify",{canTrade:true,bolporDialog:false},true).next,"arrivalRecovery");
+ assert.ok(decideCycle("arrivalRecovery",ready,true).wait);
+ assert.ok(decideCycle("trade",{canTrade:true,bolporDialog:false},true).wait);
+});
+test("integrated arrival bypasses OCR and visual template capture; wrong dialogue pauses without retry",async()=>{
+ let matchCount=0;const actions=[];
+ const f=workerFixture({arrivalVerified:true,occupied:240,match:()=>{matchCount++;return {ok:false}},driver:(m,s)=>{
+  if(m.type==="cycleAction"){actions.push(m.action);return {ok:true};}
+  if(s.cycle.phase==="npc")return {ok:true,probe:{ready:true}};
+  if(s.cycle.phase==="arrivalRecovery")return {ok:true,probe:{canTrade:true,bolporDialog:true}};
+  if(s.cycle.phase==="trade")return {ok:true,probe:{canTrade:true,bolporDialog:true}};
+  return {ok:true,probe:{}};
+ }});
+ await f.send({...monitorStart,autoCycle:true,cycleConsent:true,useArrival:true});await f.send({type:"monitorNow"});
+ f.session.cycle.phase="npc";await f.cycleTick();
+ assert.equal(matchCount,0);assert.deepEqual(actions,["interactBolporArrival"]);assert.equal(f.session.cycle.phase,"arrivalRecovery");assert.ok(f.session.cycle.paused);
+ await f.send({type:"cycleResume"});await f.cycleTick();assert.deepEqual(actions,["interactBolporArrival","openTrade"]);
+});
+
+test("integrated content click requires its own fresh verified map close and unobstructed canvas",async()=>{
+ const cycle={token:"cycle1",pending:"closeTownMap",monitor:{useArrival:true}};
+ const f=fixture({cycle}),clear={...f.document};
+ const tree=mapTree({distance:3,mapClose:true});Object.assign(f.document,tree.document);
+ assert.equal((await f.send(cycleMessage("closeTownMap"))).ok,true);assert.deepEqual(tree.clicks,["×"]);
+ cycle.pending="interactBolporArrival";Object.assign(f.document,clear);
+ assert.equal((await f.send(cycleMessage("interactBolporArrival"))).ok,true);assert.equal(f.events.length,5);
+ assert.equal((await f.send(cycleMessage("interactBolporArrival"))).ok,false);assert.equal(f.events.length,5);
+ const bad=fixture({cycle:{token:"cycle1",pending:"interactBolporArrival",monitor:{useArrival:true}}});
+ assert.equal((await bad.send(cycleMessage("interactBolporArrival"))).ok,false);assert.deepEqual(bad.events,[]);
 });
