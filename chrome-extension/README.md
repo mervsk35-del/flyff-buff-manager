@@ -190,3 +190,25 @@ opens the verified Bolpor dialogue. Full-inventory, native Sell junk,
 shop identity, balance and inventory checks remain unchanged. OCR and
 calibration are optional alternative modes. Live click placement remains
 unverified.
+
+## v1.5.11 — hybrid arrival + focused game OCR beta
+Use Zephyron with Auto Hunt, buffs, monitor, integrated cycle and in-game Auto
+Sell off. Open World Map, select the exact Bolpor shop result and wait for 0–3 m
+with no flag. Leave map open. Confirm NPC conditions and click **Test hybrid &
+close popup**. The extension verifies arrival and closes the native map, then
+acknowledges the queued service-worker job; the popup closes itself. The worker
+checks Chrome popup contexts, the selected game window focus and the ready,
+focused game document for four continuous seconds. It then captures once,
+runs the bundled local offscreen OCR, requires a unique exact high-confidence
+name, rechecks popup closure and the original viewport, and sends one click.
+No fixed coordinate fallback, no Trade or sale during the test. Reopen the
+popup after 30–45 seconds to read the saved result. Reopening too early or
+switching windows can abort the test; no automatic retry. Actual FPS is not
+measured; the 4-second focus wait is an experimental recovery interval.
+Hybrid integrated mode requires its own successful dialogue test; a legacy
+arrival or OCR success is insufficient. Integrated mode uses the same focus
+and capture guards following a fresh arrival checkpoint, and pauses for manual
+verified Bolpor dialogue if OCR or the click is unsuccessful. Full-inventory,
+shop identity, native Sell junk, sale verification and return to farming
+checks remain unchanged. Automated fixtures passed; live Chrome FPS recovery
+and bundled OCR recognition still need testing.
