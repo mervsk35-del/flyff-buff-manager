@@ -294,7 +294,7 @@ chrome.runtime.onMessage.addListener((m,sender,respond)=>{
     if(m.type==="cycleResume")return resumeCycle();
     if(m.type==="monitorStop"){if(monitorBusy)throw Error("Wait for the current inventory check to finish.");await stopMonitor();return {ok:true};}
     if(m.type==="monitorNow")return monitorTick(true);
-    if(["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk","pilotReturnAzria","pilotSearchFarm","pilotRouteFarm","pilotOpenHunt","pilotStartHunt","pilotCaptureNpc","pilotClickNpc"].includes(m.type))return pilotAction(m);
+    if(["pilotInspect","pilotMenu","pilotSelectTown","pilotTravel","pilotMap","pilotSearchBolpor","pilotRouteBolpor","pilotStopRoute","pilotTradeBolpor","pilotSellJunk","pilotReturnAzria","pilotSearchFarm","pilotRouteFarm","pilotOpenHunt","pilotStartHunt","pilotCaptureNpc","pilotClickNpc","pilotNpcDom"].includes(m.type))return pilotAction(m);
     if(m.type==="stop"){await stop();return {ok:true};}
     if(m.type==="save"){validate(m.rows);await chrome.storage.local.set({settings:{rows:m.rows,immediate:!!m.immediate}});return {ok:true};}
     return {ok:false,error:"Unknown request"};
