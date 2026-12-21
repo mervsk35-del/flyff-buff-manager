@@ -36,7 +36,7 @@ test("standalone extension simulator scripts use no inline executable code or Ch
  const html=source("autosell.html"),js=source("autosell.js");
  assert.match(html,/<script src="autosell.js"><\/script>/);assert.doesNotMatch(html,/<script(?! src=)/);assert.doesNotMatch(js,/\bchrome\.|\bfetch\(|XMLHttpRequest|WebSocket/);
  assert.match(html,/connect-src 'none'/);
- const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.5");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
+ const m=JSON.parse(source("manifest.json"));assert.equal(m.version,"1.5.6");assert.deepEqual(m.permissions,["storage","alarms","activeTab"]);assert.equal(m.content_scripts[0].js.includes("pilot-probe.js"),true);
 });
 
 const selectTown={...menu,type:"pilotSelectTown"},travelTown={...menu,type:"pilotTravel"};
@@ -715,5 +715,38 @@ test("Bolpor recovery requires either safe ready scene or verified dialogue",()=
  assert.equal(decideCycle("npcRecovery",{canTrade:true,bolporDialog:true,unsafe:false}).next,"trade");
  for(const p of [{canTrade:true},{bolporDialog:true},{canTrade:true,bolporDialog:true,unsafe:true},{bolporShop:true},{ready:false}]){
   assert.ok(decideCycle("npcRecovery",p).wait);
+ }
+});
+
+function npcDomFixture({names=["Bolpor"],tag="BUTTON",occluded=false,labels=[],disabled=false,monitor=null}={}){
+ const clicks=[];
+ const nodes=names.map((name,i)=>{
+  const n={tagName:tag,textContent:name,childElementCount:0,disabled,parentElement:null,
+   getBoundingClientRect:()=>({width:70,height:20,left:100+i*100,right:170+i*100,top:100,bottom:120}),
+   getAttribute:()=>null,closest:q=>q==="button,[role=button]"&&tag==="BUTTON"?n:null,
+   contains:x=>x===n,click:()=>clicks.push(n.textContent)};
+  return n;
+ });
+ const all=[...nodes,...labels.map(textContent=>({tagName:"SPAN",textContent,childElementCount:0,closest:()=>null,querySelectorAll:()=>[],matches:()=>false,getAttribute:()=>null,getBoundingClientRect:()=>({width:10,height:10,left:10,right:20,top:10,bottom:20})}))];
+ const tree={document:{querySelectorAll:()=>all,elementFromPoint:(x,y)=>occluded?null:nodes.find(n=>{const r=n.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})}};
+ return {...fixture({tree,monitor}),clicks,nodes,all};
+}
+const domClick={...menu,type:"pilotNpcDom",npcConfirmed:true};
+test("Bolpor DOM inspection is read-only; one exact interactive element can be tested once without canvas",async()=>{
+ const f=npcDomFixture();const r=await f.send(inspect);
+ assert.equal(r.probe.canNpcDom,true);assert.equal(r.probe.npcDomCount,1);assert.deepEqual(f.clicks,[]);
+ assert.equal((await f.send(domClick)).ok,true);assert.deepEqual(f.clicks,["Bolpor"]);assert.equal(f.events.length,0);
+ assert.equal((await f.send(domClick)).ok,false);assert.equal((await f.send(inspect)).probe.canNpcDom,false);
+});
+test("Bolpor DOM test rejects missing, noninteractive, disabled, duplicate, obstructed or map labels",async()=>{
+ for(const opts of [{names:[]},{tag:"SPAN"},{disabled:true},{names:["Bolpor","Bolpor"]},{occluded:true},{labels:["World Map"]},{labels:["Trade"]}]){
+  const f=npcDomFixture(opts);const r=await f.send(inspect);assert.equal(r.ok,true,JSON.stringify({opts,r}));assert.equal(r.probe.canNpcDom,false,JSON.stringify(opts));assert.equal((await f.send(domClick)).ok,false);assert.deepEqual(f.clicks,[]);
+ }
+});
+test("Bolpor DOM click rejects changed target, missing consent, and active monitor",async()=>{
+ for(const scenario of ["change","consent","monitor"]){
+  const f=npcDomFixture(scenario==="monitor"?{monitor:{token:"live"}}:{});assert.equal((await f.send(inspect)).probe.canNpcDom,true);
+  if(scenario==="change")f.nodes[0].textContent="Other NPC";
+  assert.equal((await f.send({...domClick,npcConfirmed:scenario!=="consent"})).ok,false);assert.deepEqual(f.clicks,[]);
  }
 });
