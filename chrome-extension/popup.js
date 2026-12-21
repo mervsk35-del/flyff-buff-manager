@@ -1,3 +1,4 @@
+import {ocrBlockReason,ocrInspectionReason} from "./ocr-button.mjs";
 import {recognizeBolpor} from "./ocr-engine.mjs";
 import {defaults,allowed,validate} from "./core.mjs";
 import {frameSize,makeTemplate,findTemplate,templateViews,addTemplateView,MAX_VIEWS} from "./recognition.mjs";
@@ -55,7 +56,10 @@ async function refresh(){
   for(const [id,key] of [["openHunt","canOpenHunt"],["startHunt","canStartHunt"]])$(id).disabled=!!run||pending||pilotPending||!pilotNonce||!pilotPermissions[key]||!$("huntConfirmed").checked||!allowed(activeTab?.url);
   const viewCount=templateViews(npcTemplate).length;
   const npcDisabled=!!run||!!cycle||!!monitor||pending||pilotPending||!pilotNonce||!pilotPermissions.canCaptureNpc||!$("npcConfirmed").checked||!!npcCapture||!allowed(activeTab?.url);
-  $("npcDom").disabled=npcDisabled||!pilotPermissions.canNpcDom;$("ocrNpc").disabled=npcDisabled;
+  $("npcDom").disabled=npcDisabled||!pilotPermissions.canNpcDom;
+  const ocrBlocked=ocrBlockReason({run,cycle,monitor,pending,pilotPending,monitorPending,npcCapture,confirmed:$("npcConfirmed").checked,gameAllowed:allowed(activeTab?.url)});
+  $("ocrNpc").disabled=!!ocrBlocked;
+  $("ocrAvailability").textContent=ocrBlocked||"Ready — clicking will inspect Zephyron automatically.";
   $("captureNpc").disabled=npcDisabled;$("calibrateNpc").disabled=npcDisabled||viewCount>=MAX_VIEWS;$("autoNpc").disabled=npcDisabled||!viewCount;
   $("forgetNpc").disabled=!!run||!!cycle||!!monitor||pending||pilotPending||!!npcCapture||!npcTemplate;
   $("templateStatus").textContent=viewCount?viewCount+" / "+MAX_VIEWS+" Bolpor views saved locally.":"No Bolpor calibration yet.";
@@ -98,21 +102,32 @@ function frameFromImage(img,c){
   ctx.drawImage(img,0,0,width,height);return ctx.getImageData(0,0,width,height);
 }
 async function captureNpc(mode="manual"){
-  if(pending||pilotPending||!pilotNonce||npcCapture)return;
-  const nonce=pilotNonce;pilotNonce=null;pilotPending=true;
+  if(pending||pilotPending||monitorPending||npcCapture||(mode!=="ocr"&&!pilotNonce))return;
+  let nonce=pilotNonce;pilotNonce=null;pilotPending=true;
+  if(mode==="ocr")$("ocrResult").textContent="Inspecting Zephyron…";
   try{
     await refresh();
+    if(mode==="ocr"){
+      if(!$("npcConfirmed").checked)throw Error("Confirm NPC conditions first.");
+      const fresh=await chrome.runtime.sendMessage({type:"pilotInspect",tabId:activeTab?.id});
+      if(!fresh?.ok)throw Error(fresh?.error||"Fresh inspection unavailable.");
+      const problem=ocrInspectionReason(fresh.probe);
+      if(problem)throw Error(problem);
+      nonce=fresh.probe.nonce;
+      $("ocrResult").textContent="Reading Bolpor's name locally…";
+    }
     const r=await chrome.runtime.sendMessage({type:"pilotCaptureNpc",tabId:activeTab?.id,nonce,npcConfirmed:$("npcConfirmed").checked});
     if(!r?.ok||!r.capture||!r.image?.startsWith("data:image/png;base64,"))throw Error(r?.error||"Capture unavailable.");
     npcMode=mode;npcPoints=[];
     if(mode==="auto"||mode==="ocr"){
       const img=new Image();img.src=r.image;await img.decode();
       const match=mode==="ocr"?await recognizeBolpor(r.image,r.capture):findTemplate(frameFromImage(img,r.capture),npcTemplate);
-      if(!match.ok)throw Error(match.reason+" No click sent. Adjust camera or recalibrate.");
+      if(!match.ok)throw Error(match.reason+(mode==="ocr"?" No click sent. Ensure the full name is visible.":" No click sent. Adjust camera or recalibrate."));
       if(Date.now()>r.capture.deadline)throw Error("Recognition expired. No click sent.");
       const click=await chrome.runtime.sendMessage({type:"pilotClickNpc",tabId:activeTab?.id,captureToken:r.capture.token,x:match.x,y:match.y,npcConfirmed:$("npcConfirmed").checked});
       if(!click?.ok)throw Error(click?.error||"NPC click unavailable.");
       $("npcSummary").textContent=(mode==="ocr"?"Exact OCR name, confidence "+Math.round(match.confidence)+"%":"Visual match "+Math.round(match.score*100)+"% (not a probability)")+". Sent one click. Inspect to verify Bolpor dialogue; no automatic retry.";
+      if(mode==="ocr")$("ocrResult").textContent=$("npcSummary").textContent;
       $("npcConfirmed").checked=false;
     }else{
       npcCapture=mode==="calibrate"?{...r.capture,deadline:Date.now()+60000}:r.capture;
@@ -120,7 +135,7 @@ async function captureNpc(mode="manual"){
       $("npcPrompt").textContent=mode==="calibrate"?"Step 1: click the top-left corner of a tight box around Bolpor and his name.":"Click the centre of Bolpor in the preview within 20 seconds.";
       $("npcSummary").textContent=mode==="calibrate"?"Calibration only — no game click will be sent.":"Select Bolpor in the preview within 20 seconds.";
     }
-  }catch(e){clearNpc("Stopped: "+e.message);}
+  }catch(e){clearNpc("Stopped: "+e.message);if(mode==="ocr")$("ocrResult").textContent="Stopped: "+e.message;}
   finally{pilotPending=false;await refresh();}
 }
 async function clickNpc(e){
@@ -172,6 +187,7 @@ async function pilotAction(type){
     if(!result?.ok)throw Error(result?.error||"Live test unavailable.");
     if(type==="pilotInspect"){pilotPermissions=result.probe||{};if(pilotPermissions.ready||pilotPermissions.canSelect||pilotPermissions.canTravel||pilotPermissions.canOpenMap||pilotPermissions.canSearch||pilotPermissions.canRoute||pilotPermissions.canStopRoute||pilotPermissions.canTrade||pilotPermissions.canSell||pilotPermissions.canReturnAzria||pilotPermissions.canFarmSearch||pilotPermissions.canFarmRoute||pilotPermissions.canOpenHunt||pilotPermissions.canStartHunt)pilotNonce=result.probe.nonce;}
     const fp=result.probe;
+    if(type==="pilotInspect"&&fp?.bolporDialog)$("ocrResult").textContent="Bolpor dialogue verified by inspection.";
     if(type==="pilotInspect")$("npcDomStatus").textContent=fp?.bolporDialog?"Bolpor dialogue verified.":fp?.npcDomStatus||"Scene not inspected.";
     if(type==="pilotNpcDom")$("npcDomStatus").textContent=fp?.bolporDialog?"Bolpor dialogue verified after DOM click.":"Clicked the identified DOM element once. Inspect Zephyron again to verify dialogue. No camera or sale action sent.";
     if(type==="pilotInspect")$("npcSummary").textContent=fp?.bolporDialog?"Bolpor dialogue verified. Trade is a separate test.":fp?.npcAttempt?"NPC click attempted; dialogue not verified. No repeat on this page.":"";
