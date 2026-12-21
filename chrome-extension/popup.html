@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flyff Buff Manager</title>
 <link rel="stylesheet" href="popup.css"></head><body>
-<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.5.5</p></div><span id="status">Stopped</span></header>
+<header><div><h1>Flyff Buff Manager</h1><p>Zephyron pilot · v1.5.6</p></div><span id="status">Stopped</span></header>
 <p class="notice" id="target">Open the Echoes of Madrigal play page.</p>
 <div class="head"><span>On</span><span>Buff</span><span>Key</span><span>Min</span><span>Sec</span><span>Delay</span></div>
 <div id="rows"></div>
@@ -30,7 +30,11 @@
 <div class="actions" style="margin-top:8px"><button class="secondary" id="selectTown" disabled>Select Darkon 2</button><button class="secondary" id="travelTown" disabled>Travel to Darkon 2</button></div>
 <div class="actions" style="margin-top:8px"><button class="secondary" id="map" disabled>Open World Map</button><button class="secondary" id="searchBolpor" disabled>Search Bolpor</button></div>
 <div class="actions" style="margin-top:8px"><button class="secondary" id="routeBolpor" disabled>Navigate to Bolpor</button><button class="secondary" id="stopRoute" disabled>Stop map route</button></div>
-<h2>Bolpor visual recognition</h2>
+<h2>Bolpor interaction — browser element test</h2>
+<p>Stand beside Bolpor, close the World Map and other dialogs, and inspect Zephyron. The test checks visible page elements only; no calibration or screenshot is used. If a unique interactive Bolpor element is detected, confirm the conditions and click once.</p>
+<div class="actions"><button class="secondary" id="npcDom" disabled>Test Bolpor element once</button></div>
+<p id="npcDomStatus" role="status">Inspect Zephyron to check for a browser element.</p>
+<h2>Optional Bolpor visual recognition</h2>
 <p>Stand beside Bolpor, stop all movement, close all windows and zoom the camera so Bolpor is clearly visible. Add up to three distinct views, including the usual arrival camera angle. In each clear view select a tight rectangle containing Bolpor and his name, then his torso. The safest unique match across views is used; ambiguous or obstructed targets pause the cycle.</p>
 <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="npcConfirmed"> Zephyron is stationary beside Bolpor; Auto Hunt and the game's Auto Sell are OFF.</label>
 <div class="actions" style="margin-top:8px"><button class="secondary" id="calibrateNpc" disabled>Add Bolpor view</button><button class="secondary" id="autoNpc" disabled>Find &amp; interact</button></div>
